@@ -1,4 +1,7 @@
-"""Extract an IBM BackendV2 calibration and submit one R2 ticket."""
+"""Extract an IBM BackendV2 calibration and submit one R2 ticket.
+
+Create the API key at https://znepro.com/dashboard.
+"""
 
 from __future__ import annotations
 

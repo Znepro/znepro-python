@@ -20,6 +20,14 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 
 ---
 
+## Accounts
+
+Sign in at [https://znepro.com/login](https://znepro.com/login) with a passwordless email one-time code, or with Google or GitHub. Create an API key at [https://znepro.com/dashboard](https://znepro.com/dashboard).
+
+A card-verified account starts with 25,000 effective measurement shots (EMS). A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10. EMS is an accounting quantity, `G * S + M * 100`, where `S` is the submitted shot count, `G` is the number of qubit-wise commuting groups, and `M` is the number of Pauli terms. The minimum accepted `S` in that meter is 2,000. The meter does not add a circuit execution.
+
+The ticket API default remains `https://api.znepro.com`.
+
 ## Installation
 
 ### Python (`pip`)
@@ -224,7 +232,7 @@ let multi = ZneproJobRequest::multi_scale(
 - [Quickstart](docs/quickstart.md) — one hardware run, one R2 ticket, Python and Rust
 - [Hardware adapters](docs/hardware-adapters.md) — IBM Qiskit, AWS Braket, Cirq, TKET, neutral atom
 - [Wire schema and receipts](docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
-- [Benchmarks](docs/benchmarks.md) — public case studies
+- [Benchmarks](docs/benchmarks.md) — public case studies, including the engine 0.1.8 replay (25-case zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3)
 
 ## Repository layout
 

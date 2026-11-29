@@ -1,5 +1,7 @@
 """Extract AWS Braket device telemetry and submit one R2 ticket.
 
+Create the API key at https://znepro.com/dashboard.
+
 Works with standardized gate-model properties and with Rigetti, IonQ, or IQM
 provider payloads accepted by ``extract_from_braket``.
 """

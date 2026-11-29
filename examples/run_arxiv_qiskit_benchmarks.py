@@ -1,5 +1,7 @@
 """Public single-run payloads for the published Qiskit hardware profiles.
 
+Create the API key at https://znepro.com/dashboard.
+
 Each case is one histogram and one R2 ticket. Set ZNEPRO_API_KEY to submit.
 Without a key the script only prints the payload shapes.
 """

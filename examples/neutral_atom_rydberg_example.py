@@ -1,4 +1,7 @@
-"""Build a neutral-atom calibration card and one single-run payload."""
+"""Build a neutral-atom calibration card and one single-run payload.
+
+Create the API key at https://znepro.com/dashboard.
+"""
 
 from __future__ import annotations
 

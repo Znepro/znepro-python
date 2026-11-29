@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Document the self-serve account flow at `https://znepro.com/login` and `https://znepro.com/dashboard`, including the 25,000 EMS card-verified grant, the 10,000 EMS dual collaborator referral, and prepaid wallet top-ups from $10.
+- Point the hardware-study index at the engine 0.1.8 replays. The ticket API default stays `https://api.znepro.com`.
+
 ## 1.0.3
 
 - Wire histograms use `q0_left`: character `i` is `q[i]`, and Pauli index `i` (`"ZII"`) is `q[i]`.
