@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.0.4
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.0.5
 
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: [https://znepro.com](https://znepro.com). Documentation: [https://znepro.com/docs](https://znepro.com/docs).
 

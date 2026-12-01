@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+
+- Publish both macOS wheels from Linux with Zig, together with the Linux wheels, the Windows wheel, and the source distribution. Every file is uploaded by GitHub Actions trusted publishing.
+
 ## 1.0.4
 
 - Add PyPI project links for `https://znepro.com`, the documentation, the source repository, the benchmark archive, and the issue tracker. Wheel publication uses GitHub Actions trusted publishing.

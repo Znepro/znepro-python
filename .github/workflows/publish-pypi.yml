@@ -41,6 +41,56 @@ jobs:
           name: wheels-linux-${{ matrix.target }}
           path: dist
 
+  macos-zig:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Remap compiler paths
+        shell: bash
+        run: echo "RUSTFLAGS=--remap-path-prefix ${HOME}=/build" >> "$GITHUB_ENV"
+      - name: Install maturin with Zig
+        run: python -m pip install "maturin[zig]"
+      - name: Build macOS wheels
+        run: |
+          maturin build --release --zig --target aarch64-apple-darwin --out dist
+          maturin build --release --zig --target x86_64-apple-darwin --out dist
+      - name: Verify Mach-O extensions
+        run: |
+          python - << 'PY'
+          import glob
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          wheels = sorted(glob.glob("dist/*.whl"))
+          if len(wheels) != 2:
+              raise SystemExit(f"expected 2 wheels, found {wheels}")
+          for wheel in wheels:
+              with zipfile.ZipFile(wheel) as archive:
+                  names = [name for name in archive.namelist() if name.endswith(".abi3.so")]
+                  if len(names) != 1:
+                      raise SystemExit(f"{wheel} extensions: {names}")
+                  target = Path("dist/check") / Path(wheel).stem / names[0]
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(archive.read(names[0]))
+              info = subprocess.check_output(["file", str(target)], text=True)
+              print(wheel)
+              print(info.strip())
+              if "Mach-O" not in info:
+                  raise SystemExit(info)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-macos-zig
+          path: dist/*.whl
+
   windows:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: windows-latest
@@ -85,7 +135,7 @@ jobs:
           path: dist
 
   publish:
-    needs: [linux, windows, sdist]
+    needs: [linux, macos-zig, windows, sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
