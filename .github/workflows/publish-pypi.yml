@@ -41,30 +41,6 @@ jobs:
           name: wheels-linux-${{ matrix.target }}
           path: dist
 
-  macos:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64, x86_64]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Remap compiler paths
-        shell: bash
-        run: |
-          flags="--remap-path-prefix ${HOME}=/build -C link-arg=-undefined -C link-arg=dynamic_lookup"
-          echo "RUSTFLAGS=${flags}" >> "$GITHUB_ENV"
-      - name: Build macOS abi3 wheels
-        uses: PyO3/maturin-action@v1
-        with:
-          target: ${{ matrix.target }}
-          args: --release --strip --out dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheels-macos-${{ matrix.target }}
-          path: dist
-
   windows:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: windows-latest
@@ -109,7 +85,7 @@ jobs:
           path: dist
 
   publish:
-    needs: [linux, macos, windows, sdist]
+    needs: [linux, windows, sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

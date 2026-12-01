@@ -3,6 +3,7 @@
 ## 1.0.4
 
 - Add PyPI project links for `https://znepro.com`, the documentation, the source repository, the benchmark archive, and the issue tracker. Wheel publication uses GitHub Actions trusted publishing.
+- The trusted-publishing workflow uploads Linux wheels, the Windows wheel, and the source distribution without waiting for a hosted macOS runner.
 - Document the self-serve account flow at `https://znepro.com/login` and `https://znepro.com/dashboard`, including the 25,000 EMS card-verified grant, the 10,000 EMS dual collaborator referral, and prepaid wallet top-ups from $10.
 - Point the hardware-study index at the engine 0.1.8 replays. The ticket API default stays `https://api.znepro.com`.
 
