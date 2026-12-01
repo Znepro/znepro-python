@@ -1,11 +1,14 @@
 [package]
 name = "znepro-sdk"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
 license = "Apache-2.0"
 description = "Official hardware-calibration extractors and job payload helpers for the ZNEPro API."
 publish = false
 readme = "README.md"
+homepage = "https://znepro.com"
+documentation = "https://znepro.com/docs"
+repository = "https://github.com/Znepro/znepro-python"
 
 [lib]
 name = "znepro_sdk"

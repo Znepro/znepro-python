@@ -1,6 +1,6 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.0.3
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.0.4
 
-Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service.
+Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: [https://znepro.com](https://znepro.com). Documentation: [https://znepro.com/docs](https://znepro.com/docs).
 
 Built around a zero-internal-dependency Rust core with native Python `abi3` bindings (`Python >= 3.10`), this SDK normalizes raw device telemetry—coherence times ($T_1, T_2$), native 1Q/2Q gate infidelities, gate durations, and asymmetric readout assignment errors—into deterministic JSON payloads for the live **R2 ticket** API at `https://api.znepro.com`.
 
@@ -229,10 +229,10 @@ let multi = ZneproJobRequest::multi_scale(
 
 ## Documentation
 
-- [Quickstart](docs/quickstart.md) — one hardware run, one R2 ticket, Python and Rust
-- [Hardware adapters](docs/hardware-adapters.md) — IBM Qiskit, AWS Braket, Cirq, TKET, neutral atom
-- [Wire schema and receipts](docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
-- [Benchmarks](docs/benchmarks.md) — public case studies, including the engine 0.1.8 replay (25-case zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3)
+- [Quickstart](https://github.com/Znepro/znepro-python/blob/main/docs/quickstart.md) — one hardware run, one R2 ticket, Python and Rust
+- [Hardware adapters](https://github.com/Znepro/znepro-python/blob/main/docs/hardware-adapters.md) — IBM Qiskit, AWS Braket, Cirq, TKET, neutral atom
+- [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
+- [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies, including the engine 0.1.8 replay (25-case zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3)
 
 ## Repository layout
 
@@ -246,4 +246,4 @@ let multi = ZneproJobRequest::multi_scale(
 
 ## License
 
-Apache-2.0. Copyright 2026 QRefinery Labs LLC / ZNEPro. See `LICENSE`.
+Apache-2.0. Copyright 2026 QRefinery Labs LLC / ZNEPro. See [LICENSE](https://github.com/Znepro/znepro-python/blob/main/LICENSE).

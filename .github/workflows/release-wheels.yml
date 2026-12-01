@@ -5,9 +5,6 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-env:
-  PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-
 jobs:
   wheels:
     strategy:
@@ -17,6 +14,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Remap compiler paths
+        shell: bash
+        run: |
+          flags="--remap-path-prefix ${HOME}=/build"
+          if [ "$(uname -s)" = "Darwin" ]; then
+            flags="${flags} -C link-arg=-undefined -C link-arg=dynamic_lookup"
+          fi
+          if [ -n "${USERPROFILE:-}" ]; then
+            flags="${flags} --remap-path-prefix ${USERPROFILE}=/build"
+          fi
+          echo "RUSTFLAGS=${flags}" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -29,15 +37,3 @@ jobs:
         with:
           name: wheels-${{ matrix.os }}
           path: dist
-      - name: Publish wheels to PyPI when a token is configured
-        if: env.PYPI_TOKEN != ''
-        shell: bash
-        env:
-          MATURIN_PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          if [ -z "${PYPI_TOKEN}" ]; then
-            echo "PYPI_API_TOKEN is not configured; skipping PyPI upload"
-            exit 0
-          fi
-          python -m pip install maturin
-          maturin publish --non-interactive --skip-existing dist/*

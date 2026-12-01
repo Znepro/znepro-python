@@ -4,12 +4,40 @@ build-backend = "maturin"
 
 [project]
 name = "znepro"
-version = "1.0.3"
+version = "1.0.4"
 description = "Official Python client and multi-hardware calibration SDK for ZNEPro"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "ZNEPro", email = "info@znepro.com" }]
+keywords = ["quantum", "error-mitigation", "calibration", "qiskit", "braket"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Physics",
+]
 dependencies = ["cryptography>=42"]
+
+[project.urls]
+Homepage = "https://znepro.com"
+Documentation = "https://znepro.com/docs"
+Repository = "https://github.com/Znepro/znepro-python"
+Benchmarks = "https://github.com/Znepro/znepro-benchmarks"
+Issues = "https://github.com/Znepro/znepro-python/issues"
 
 [project.optional-dependencies]
 qiskit = ["qiskit>=1.0"]
