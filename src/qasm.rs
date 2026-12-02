@@ -6,6 +6,8 @@
 //! Gate angles accept decimal literals, scientific notation, and arithmetic
 //! `pi` expressions.
 
+use std::collections::BTreeMap;
+
 use thiserror::Error;
 
 /// A parsed gate after alias and angle normalization.
@@ -62,6 +64,170 @@ pub fn qasm_gates(source: &str) -> Result<Vec<QasmGate>, QasmError> {
         }
     }
     Ok(gates)
+}
+
+/// Compacted OpenQASM plus the physical ids that still carry calibration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactedQasm {
+    pub qasm: String,
+    /// Sorted device qubit ids for the compacted wires. Empty when the program has no computational gates.
+    pub physical_qubits: Vec<u32>,
+}
+
+/// Drop idle wires from a wide hardware register and renumber the rest to `0..k`.
+///
+/// `delay` and `barrier` do not keep a wire alive and are removed when a wire is
+/// dropped. Classical bit indices on `measure ... -> c[m]` stay as written.
+/// A register that already uses every declared wire is returned unchanged.
+pub fn compact_idle_qasm(source: &str) -> Result<CompactedQasm, QasmError> {
+    let canonical = canonicalize_qasm(source)?;
+    let lines: Vec<String> = canonical.lines().map(str::to_owned).collect();
+    let (quantum, _) = collect_registers(&lines);
+    if quantum.len() != 1 {
+        return Ok(CompactedQasm {
+            qasm: canonical,
+            physical_qubits: Vec::new(),
+        });
+    }
+    let register = &quantum[0];
+    let mut active = Vec::new();
+    for line in &lines {
+        let code = statement_code(line);
+        if code.is_empty() || !counts_as_active(code) {
+            continue;
+        }
+        for index in named_indices(code, &register.name) {
+            if !active.contains(&index) {
+                active.push(index);
+            }
+        }
+    }
+    active.sort_unstable();
+    let already_dense = !active.is_empty()
+        && active.len() as u32 == register.length
+        && active.iter().enumerate().all(|(index, qubit)| *qubit == index as u32);
+    if active.is_empty() || already_dense {
+        return Ok(CompactedQasm {
+            qasm: canonical,
+            physical_qubits: active,
+        });
+    }
+    let map: BTreeMap<u32, u32> = active
+        .iter()
+        .enumerate()
+        .map(|(index, qubit)| (*qubit, index as u32))
+        .collect();
+    let mut rewritten = Vec::with_capacity(lines.len());
+    for line in &lines {
+        let code = statement_code(line);
+        if code.is_empty() {
+            rewritten.push(line.clone());
+            continue;
+        }
+        let opcode = opcode_name(code);
+        if opcode == "barrier" || opcode == "delay" {
+            continue;
+        }
+        if opcode == "qreg" {
+            let mut parts = code.split_whitespace();
+            let _kind = parts.next();
+            let decl = parts.next().unwrap_or("");
+            if parts.next().is_none() {
+                if let Some((name, _)) = split_index(decl) {
+                    if name == register.name {
+                        rewritten.push(format!("qreg {}[{}];", register.name, active.len()));
+                        continue;
+                    }
+                }
+            }
+        }
+        rewritten.push(rewrite_named(line, &register.name, &map));
+    }
+    Ok(CompactedQasm {
+        qasm: finish(&canonical, &rewritten),
+        physical_qubits: active,
+    })
+}
+
+fn opcode_name(code: &str) -> String {
+    let head = code.split([' ', '(']).next().unwrap_or("").trim();
+    head.to_ascii_lowercase()
+}
+
+fn counts_as_active(code: &str) -> bool {
+    !matches!(
+        opcode_name(code).as_str(),
+        "openqasm" | "include" | "qreg" | "creg" | "barrier" | "delay" | "gate" | "if" | "opaque"
+    )
+}
+
+fn named_indices(code: &str, name: &str) -> Vec<u32> {
+    let mut found = Vec::new();
+    let bytes = code.as_bytes();
+    let name_bytes = name.as_bytes();
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        if bytes[cursor..].starts_with(name_bytes) && boundary_before(bytes, cursor) {
+            let open = cursor + name_bytes.len();
+            if bytes.get(open) == Some(&b'[') {
+                let start = open + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start && bytes.get(end) == Some(&b']') {
+                    if let Ok(index) = code[start..end].parse::<u32>() {
+                        found.push(index);
+                    }
+                    cursor = end + 1;
+                    continue;
+                }
+            }
+        }
+        cursor += 1;
+    }
+    found
+}
+
+fn boundary_before(bytes: &[u8], cursor: usize) -> bool {
+    cursor == 0 || {
+        let prev = bytes[cursor - 1];
+        !prev.is_ascii_alphanumeric() && prev != b'_'
+    }
+}
+
+fn rewrite_named(line: &str, name: &str, map: &BTreeMap<u32, u32>) -> String {
+    let bytes = line.as_bytes();
+    let name_bytes = name.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        if bytes[cursor..].starts_with(name_bytes) && boundary_before(bytes, cursor) {
+            let open = cursor + name_bytes.len();
+            if bytes.get(open) == Some(&b'[') {
+                let start = open + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start && bytes.get(end) == Some(&b']') {
+                    if let Ok(index) = line[start..end].parse::<u32>() {
+                        if let Some(dense) = map.get(&index) {
+                            out.push_str(name);
+                            out.push('[');
+                            out.push_str(&dense.to_string());
+                            out.push(']');
+                            cursor = end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        out.push(bytes[cursor] as char);
+        cursor += 1;
+    }
+    out
 }
 
 fn finish(source: &str, lines: &[String]) -> String {
@@ -592,7 +758,7 @@ fn split_index(token: &str) -> Option<(String, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonicalize_qasm, qasm_gates, QasmError};
+    use super::{canonicalize_qasm, compact_idle_qasm, qasm_gates, QasmError};
 
     #[test]
     fn compound_pi_matches_the_decimal_literal() {
@@ -732,5 +898,58 @@ c = measure q;
         let range = qasm_gates("OPENQASM 3.0;\nqubit[2] q;\nry(pi/2) q[9];\n").expect_err("range");
         assert!(range.to_string().contains("malformed target qubit 'q[9]'"));
         assert!(!range.to_string().contains("malformed angle expression"));
+    }
+
+    #[test]
+    fn heron_register_compacts_to_the_active_wires() {
+        let wires = [3_u32, 14, 15, 29, 30, 48, 49, 71, 90, 112];
+        let mut wide = String::from("OPENQASM 2.0;\nqreg q[156];\ncreg c[10];\n");
+        wide.push_str("rz(0.5) q[3];\nsx q[14];\nx q[15];\n");
+        wide.push_str("cz q[3], q[14];\necr q[14], q[15];\nid q[112];\n");
+        wide.push_str("delay(20) q[0];\nbarrier q[1], q[2];\n");
+        for (slot, wire) in wires.iter().enumerate() {
+            wide.push_str(&format!("measure q[{wire}] -> c[{slot}];\n"));
+        }
+        let mut dense = String::from("OPENQASM 2.0;\nqreg q[10];\ncreg c[10];\n");
+        dense.push_str("rz(0.5) q[0];\nsx q[1];\nx q[2];\n");
+        dense.push_str("cz q[0], q[1];\necr q[1], q[2];\nid q[9];\n");
+        for slot in 0..wires.len() {
+            dense.push_str(&format!("measure q[{slot}] -> c[{slot}];\n"));
+        }
+        let compacted = compact_idle_qasm(&wide).expect("wide");
+        assert_eq!(compacted.physical_qubits, wires);
+        assert!(compacted.qasm.contains("qreg q[10];"));
+        assert!(compacted.qasm.contains("creg c[10];"));
+        assert!(compacted.qasm.contains("measure q[9] -> c[9];"));
+        assert!(!compacted.qasm.contains("q[112]"));
+        assert!(!compacted.qasm.contains("delay"));
+        assert!(!compacted.qasm.contains("barrier"));
+        let left = qasm_gates(&compacted.qasm).expect("left");
+        let right = qasm_gates(&dense).expect("right");
+        assert_eq!(left, right);
+        let again = compact_idle_qasm(&compacted.qasm).expect("again");
+        assert_eq!(again.physical_qubits, (0..10).collect::<Vec<_>>());
+        assert_eq!(again.qasm, compacted.qasm);
+    }
+
+    #[test]
+    fn heron_last_wire_compacts_to_the_final_active_index() {
+        let wires = [3_u32, 14, 15, 29, 30, 48, 49, 71, 90, 155];
+        let mut wide = String::from("OPENQASM 2.0;\nqreg q[156];\ncreg c[10];\n");
+        wide.push_str("rz(0.5) q[3];\necr q[14], q[15];\nid q[155];\n");
+        for (slot, wire) in wires.iter().enumerate() {
+            wide.push_str(&format!("measure q[{wire}] -> c[{slot}];\n"));
+        }
+        let compacted = compact_idle_qasm(&wide).expect("q[155]");
+        assert_eq!(compacted.physical_qubits, wires);
+        assert!(compacted.qasm.contains("qreg q[10];"));
+        assert!(compacted.qasm.contains("measure q[9] -> c[9];"));
+        assert!(!compacted.qasm.contains("q[155]"));
+
+        let falcon = "OPENQASM 2.0;\nqreg q[27];\ncreg c[5];\nsx q[1];\nsx q[4];\nsx q[9];\nsx q[16];\nsx q[26];\nmeasure q[1] -> c[0];\nmeasure q[4] -> c[1];\nmeasure q[9] -> c[2];\nmeasure q[16] -> c[3];\nmeasure q[26] -> c[4];\n";
+        let small = compact_idle_qasm(falcon).expect("falcon");
+        assert_eq!(small.physical_qubits, vec![1, 4, 9, 16, 26]);
+        assert!(small.qasm.contains("qreg q[5];"));
+        assert!(small.qasm.contains("measure q[4] -> c[4];"));
     }
 }

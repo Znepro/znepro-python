@@ -29,7 +29,7 @@ pub use client::{
     PATH_CLIENT_TASK_COMMIT, PATH_CLIENT_TASK_INIT, PATH_TASKS, PATH_TASK_RESULT_PREFIX,
 };
 pub use layout::QubitLayout;
-pub use qasm::{canonicalize_qasm, qasm_gates, QasmError, QasmGate};
+pub use qasm::{canonicalize_qasm, compact_idle_qasm, qasm_gates, CompactedQasm, QasmError, QasmGate};
 pub use schema::{
     symmetric_readout_pair, ClientError, EdgeCalibration, HardwareCalibration, QubitCalibration,
 };

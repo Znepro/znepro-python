@@ -62,3 +62,24 @@ fn main() {
 Pass a `HardwareCalibration` from one of the five adapters. The JSON field `hardware_calibration` is present only when a card is attached. The zero-telemetry payload omits that field entirely.
 
 See [hardware-adapters.md](hardware-adapters.md) and [wire-schema-and-receipts.md](wire-schema-and-receipts.md).
+
+## Logical vs. Transpiled (ISA) Circuits on Real IBM Hardware
+
+For a real IBM Quantum run (`SamplerV2` or `EstimatorV2`), pass the transpiled ISA circuit. Device attenuation comes from the physical `cz` / `ecr` gates and from the routing `SWAP`s added during transpilation, which the logical circuit does not contain.
+
+`qiskit.qasm2.dumps(isa_circuit)` emits the full backend register (`qreg q[127]` or `qreg q[156]`) with physical qubit indices. ZNEPro compacts the idle wires, so a 10-qubit circuit on a 156-qubit Heron processor is metered and solved as a 10-qubit circuit. `physical_qubits` keeps the backend ids for calibration, and `measure q[p] -> c[m]` keeps the classical bit `c[m]`.
+
+```python
+from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
+import qiskit.qasm2
+import znepro
+
+pm = generate_preset_pass_manager(optimization_level=1, backend=backend)
+isa_circuit = pm.run(circuit)
+isa_observable = observable.apply_layout(isa_circuit.layout)
+qasm = qiskit.qasm2.dumps(isa_circuit)
+prepared = znepro.prepare_isa_qasm(qasm, observable=isa_observable)
+result = client.submit_job(prepared.qasm, counts, observable=prepared.observable, bit_order="qiskit")
+```
+
+`prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` maps a logical observable through that layout onto the same compacted wires. `submit_job` and `mitigate` compact a wide register automatically.

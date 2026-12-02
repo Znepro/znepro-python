@@ -177,6 +177,27 @@ Normalized `hardware_calibration` JSON (server-side flags are never emitted):
 
 ---
 
+## Logical vs. Transpiled (ISA) Circuits on Real IBM Hardware
+
+For a real IBM Quantum run (`SamplerV2` or `EstimatorV2`), pass the **transpiled ISA circuit**. Attenuation on the device comes from the physical two-qubit gates (`cz` / `ecr`) and from the routing `SWAP`s that transpilation inserts. The pre-transpilation logical circuit does not contain that overhead.
+
+`qiskit.qasm2.dumps(isa_circuit)` writes the full backend register, `qreg q[127]` or `qreg q[156]`, and the gate lines keep the physical qubit indices. ZNEPro drops the idle wires. A 10-qubit circuit transpiled onto a 156-qubit Heron processor is metered and solved as a **10-qubit circuit**. The helper still returns `physical_qubits`, so a calibration row for backend qubit 14 stays attached to that device qubit after the wires are renumbered to `0..9`. Classical bits are unchanged: `measure q[14] -> c[3]` becomes `measure q[i] -> c[3]`.
+
+```python
+from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
+import qiskit.qasm2
+import znepro
+
+pm = generate_preset_pass_manager(optimization_level=1, backend=backend)
+isa_circuit = pm.run(circuit)
+isa_observable = observable.apply_layout(isa_circuit.layout)
+qasm = qiskit.qasm2.dumps(isa_circuit)
+prepared = znepro.prepare_isa_qasm(qasm, observable=isa_observable)
+result = client.submit_job(prepared.qasm, counts, observable=prepared.observable, bit_order="qiskit")
+```
+
+`prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` accepts the logical `SparsePauliOp` plus the transpiler layout and produces the same compacted observable. `submit_job` and `mitigate` run this compaction on their own, so a raw `qreg q[156]` payload is still billed and solved on the active wires.
+
 ## Rust Quickstart
 
 ```rust

@@ -16,7 +16,7 @@ use crate::adapters::{
 };
 use crate::client::ZneproJobRequest;
 use crate::layout::QubitLayout;
-use crate::qasm::canonicalize_qasm;
+use crate::qasm::{canonicalize_qasm, compact_idle_qasm};
 use crate::schema::{ClientError, HardwareCalibration};
 
 fn client_err(err: ClientError) -> PyErr {
@@ -332,6 +332,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_build_histogram_job_json, m)?)?;
     m.add_function(wrap_pyfunction!(py_build_multi_scale_job_json, m)?)?;
     m.add_function(wrap_pyfunction!(py_canonicalize_qasm, m)?)?;
+    m.add_function(wrap_pyfunction!(py_compact_idle_qasm, m)?)?;
     m.add_function(wrap_pyfunction!(py_qasm_gates, m)?)?;
     Ok(())
 }
@@ -340,6 +341,13 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[pyo3(name = "canonicalize_qasm")]
 fn py_canonicalize_qasm(qasm: &str) -> PyResult<String> {
     canonicalize_qasm(qasm).map_err(|err| PyValueError::new_err(err.to_string()))
+}
+
+#[pyfunction]
+#[pyo3(name = "compact_idle_qasm")]
+fn py_compact_idle_qasm(qasm: &str) -> PyResult<(String, Vec<u32>)> {
+    let compacted = compact_idle_qasm(qasm).map_err(|err| PyValueError::new_err(err.to_string()))?;
+    Ok((compacted.qasm, compacted.physical_qubits))
 }
 
 #[pyfunction]

@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -342,6 +343,244 @@ def canonicalize_qasm(qasm: str) -> str:
     return _core.canonicalize_qasm(qasm)
 
 
+@dataclass(frozen=True)
+class PreparedIsaCircuit:
+    """Transpiled circuit after idle device wires have been removed.
+
+    ``physical_qubits[i]`` is the backend qubit that compacted wire ``q[i]``
+    still refers to. ``observable`` uses those compacted wire indices.
+    """
+
+    qasm: str
+    physical_qubits: list[int]
+    observable: str | None = None
+    observables: tuple[str, ...] | None = None
+    terms: tuple[tuple[str, float], ...] = ()
+    calibration: HardwareCalibration | None = None
+
+
+def prepare_isa_qasm(
+    source: Any,
+    observable: Any = None,
+    *,
+    observables: Sequence[Any] | None = None,
+    layout: Any = None,
+    calibration: HardwareCalibration | None = None,
+) -> PreparedIsaCircuit:
+    """Compact a transpiled IBM register onto the wires the circuit uses.
+
+    ``source`` is a Qiskit ``QuantumCircuit`` or an OpenQASM string such as
+    ``qiskit.qasm2.dumps(isa_circuit)``. Idle wires (no gate and no measure)
+    are removed, so ``qreg q[156]`` with 10 active qubits becomes ``qreg q[10]``.
+    ``delay`` and ``barrier`` are dropped. ``measure q[p] -> c[m]`` keeps ``c[m]``.
+
+    ``observable`` may be an indexed Pauli (``Z0 Z1``), a dense Pauli, or a
+    Qiskit ``SparsePauliOp``. Pass ``layout`` (``isa_circuit.layout`` or
+    ``layout[virtual] = physical``) with a logical observable. A device-width
+    observable, including ``observable.apply_layout(isa_circuit.layout)``, is
+    read from its physical indices. An observable that names an idle wire
+    raises ``ValueError``.
+    """
+    qasm, physical = _core.compact_idle_qasm(_circuit_to_qasm(source))
+    physical_qubits = [int(qubit) for qubit in physical]
+    identity = physical_qubits == list(range(len(physical_qubits)))
+    layout_map = None if identity else _layout_positions(layout)
+    declared = _declared_width(qasm if identity else _circuit_to_qasm(source))
+    remapped_calibration = calibration
+    if not identity and calibration is not None and physical_qubits:
+        remapped_calibration = calibration.remap(logical_to_physical=physical_qubits)
+    terms: list[tuple[str, float]] = []
+    primary: str | None = None
+    converted: list[str] | None = None
+    if observable is not None:
+        primary, one_terms = _remap_observable(observable, physical_qubits, layout_map, declared, identity)
+        terms.extend(one_terms)
+        if len(one_terms) > 1:
+            converted = [text for text, _coeff in one_terms]
+            primary = one_terms[0][0]
+    if observables is not None:
+        converted = []
+        for item in observables:
+            text, item_terms = _remap_observable(item, physical_qubits, layout_map, declared, identity)
+            if text is None:
+                raise ValueError("an observables entry did not contain a Pauli")
+            converted.append(text)
+            terms.extend(item_terms)
+        if primary is None and len(converted) == 1:
+            primary = converted[0]
+    return PreparedIsaCircuit(
+        qasm=qasm,
+        physical_qubits=physical_qubits,
+        observable=primary,
+        observables=None if converted is None else tuple(converted),
+        terms=tuple(terms),
+        calibration=remapped_calibration,
+    )
+
+
+def _circuit_to_qasm(source: Any) -> str:
+    if isinstance(source, str):
+        return source
+    try:
+        import qiskit.qasm2 as qasm2
+    except ImportError:
+        qasm2 = None
+    if qasm2 is not None:
+        try:
+            text = qasm2.dumps(source)
+        except Exception:
+            text = None
+        if isinstance(text, str) and text.strip():
+            return text
+    exporter = getattr(source, "qasm", None)
+    if callable(exporter):
+        text = exporter()
+        if isinstance(text, str) and text.strip():
+            return text
+    raise TypeError("source must be an OpenQASM string or a Qiskit QuantumCircuit")
+
+
+def _declared_width(qasm: str) -> int | None:
+    for line in qasm.splitlines():
+        code = line.split("//", 1)[0].strip().rstrip(";").strip()
+        parts = code.split()
+        if len(parts) == 2 and parts[0].lower() == "qreg" and "[" in parts[1]:
+            _name, _, size = parts[1].partition("[")
+            if size.endswith("]"):
+                try:
+                    return int(size[:-1])
+                except ValueError:
+                    return None
+    return None
+
+
+def _layout_positions(layout: Any) -> list[int] | None:
+    if layout is None:
+        return None
+    if hasattr(layout, "final_index_layout"):
+        try:
+            mapped = layout.final_index_layout(filter_ancillas=True)
+        except TypeError:
+            mapped = layout.final_index_layout()
+        return [int(qubit) for qubit in mapped]
+    if isinstance(layout, (list, tuple)):
+        return [int(qubit) for qubit in layout]
+    raise ValueError("layout must be a Qiskit TranspileLayout or a list of physical qubit ids")
+
+
+def _remap_observable(
+    observable: Any,
+    physical: list[int],
+    layout: list[int] | None,
+    declared: int | None,
+    identity: bool,
+) -> tuple[str | None, list[tuple[str, float]]]:
+    if _is_sparse_pauli(observable):
+        return _remap_sparse(observable, physical, layout, identity)
+    text = str(observable).strip()
+    if not text:
+        return None, []
+    rewritten = _remap_pauli_text(text, physical, layout, declared, identity)
+    return rewritten, [(rewritten, 1.0)]
+
+
+def _is_sparse_pauli(observable: Any) -> bool:
+    return hasattr(observable, "paulis") and hasattr(observable, "coeffs") and hasattr(observable, "num_qubits")
+
+
+def _remap_sparse(
+    observable: Any,
+    physical: list[int],
+    layout: list[int] | None,
+    identity: bool,
+) -> tuple[str | None, list[tuple[str, float]]]:
+    op = observable
+    labels = [str(label) for label in op.paulis.to_labels()]
+    coeffs = list(op.coeffs)
+    if len(labels) != len(coeffs):
+        raise ValueError("SparsePauliOp labels and coefficients do not match")
+    index = {qubit: slot for slot, qubit in enumerate(physical)}
+    virtual = layout is not None and not identity and getattr(op, "num_qubits", None) == len(layout)
+    terms: list[tuple[str, float]] = []
+    for label, coeff in zip(labels, coeffs):
+        pieces: list[str] = []
+        width = len(label)
+        for qubit in range(width):
+            letter = label[width - 1 - qubit].upper()
+            if letter == "I":
+                continue
+            if letter not in {"X", "Y", "Z"}:
+                raise ValueError(f"observable Pauli letter {letter!r} is not I, X, Y, or Z")
+            physical_qubit = layout[qubit] if virtual else qubit
+            if identity:
+                if physical_qubit >= len(physical):
+                    raise ValueError(
+                        f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
+                    )
+                pieces.append(f"{letter}{physical_qubit}")
+                continue
+            if physical_qubit not in index:
+                raise ValueError(
+                    f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
+                )
+            pieces.append(f"{letter}{index[physical_qubit]}")
+        body = " ".join(pieces) if pieces else "I"
+        number = complex(coeff).real
+        terms.append((body, float(number)))
+    primary = terms[0][0] if terms else None
+    return primary, terms
+
+
+def _remap_pauli_text(
+    text: str,
+    physical: list[int],
+    layout: list[int] | None,
+    declared: int | None,
+    identity: bool,
+) -> str:
+    if identity or not physical:
+        return text
+    tokens = text.split()
+    if len(tokens) == 1 and tokens[0] and all(ch.upper() in {"I", "X", "Y", "Z"} for ch in tokens[0]):
+        word = tokens[0].upper()
+        if len(word) == len(physical):
+            return word
+        if declared is not None and len(word) == declared:
+            pieces: list[str] = []
+            index = {qubit: slot for slot, qubit in enumerate(physical)}
+            for qubit, letter in enumerate(word):
+                if letter == "I":
+                    continue
+                if qubit not in index:
+                    raise ValueError(
+                        f"observable references physical qubit {qubit}, which is idle in the transpiled circuit"
+                    )
+                pieces.append(f"{letter}{index[qubit]}")
+            return " ".join(pieces) if pieces else "I"
+        return text
+    index = {qubit: slot for slot, qubit in enumerate(physical)}
+    pieces = []
+    for token in tokens:
+        letter = token[0].upper()
+        if letter not in {"I", "X", "Y", "Z"} or not token[1:].isdigit():
+            raise ValueError(f"observable token {token!r} is not an indexed Pauli")
+        virtual = int(token[1:])
+        if layout is not None:
+            if virtual >= len(layout):
+                raise ValueError(f"observable virtual qubit {virtual} is outside the layout")
+            physical_qubit = layout[virtual]
+        else:
+            physical_qubit = virtual
+        if physical_qubit not in index:
+            raise ValueError(
+                f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
+            )
+        if letter == "I":
+            continue
+        pieces.append(f"{letter}{index[physical_qubit]}")
+    return " ".join(pieces) if pieces else "I"
+
+
 def qasm_gates(qasm: str) -> list[tuple[str, list[int], list[float]]]:
     """Return ``(name, qubit indexes, parameters)`` after canonicalization."""
     return [tuple(gate) for gate in _core.qasm_gates(qasm)]
@@ -432,8 +671,8 @@ class ZNEProClient:
         qasm: str,
         counts: Mapping[str, int],
         *,
-        observable: str | None = None,
-        observables: Sequence[str] | None = None,
+        observable: Any = None,
+        observables: Sequence[Any] | None = None,
         shots: int | None = None,
         calibration: HardwareCalibration | None = None,
         layout: Any = None,
@@ -443,6 +682,9 @@ class ZNEProClient:
     ) -> str:
         """Build a single-run R2 job payload (one hardware histogram) via Rust.
 
+        A transpiled ``qreg q[N]`` is compacted to the active wires before the
+        payload is built. ``observable`` is rewritten onto those wires.
+
         Omits ``hardware_scales``. Pass optional ``calibration`` / ``layout``;
         ``observable`` is recorded at ticket submit time, while ``observables``
         (when given) is serialized as the joint clique label list.
@@ -451,13 +693,20 @@ class ZNEProClient:
         before serialization. The default ``bit_order="q0_left"`` keeps Braket
         keys. ``bit_order="qiskit"`` reverses keys from ``get_counts()``.
         """
-        _ = layout
-        _ = observable  # ticket target is chosen in submit_job / submit_and_wait
+        prepared = prepare_isa_qasm(
+            qasm,
+            observable,
+            observables=observables,
+            layout=layout,
+            calibration=calibration,
+        )
+        qasm = prepared.qasm
+        calibration = prepared.calibration
         labels: list[str] | None = None
-        if observables is not None:
-            labels = [str(x) for x in observables]
-        elif observable is not None and str(observable).strip():
-            labels = [str(observable).strip()]
+        if prepared.observables is not None:
+            labels = list(prepared.observables)
+        elif prepared.observable is not None and prepared.observable.strip():
+            labels = [prepared.observable.strip()]
         histogram = normalize_counts_bit_order(
             counts,
             bit_order,
@@ -519,10 +768,21 @@ class ZNEProClient:
         Production callers should use :meth:`build_job_json` / :meth:`submit_job`
         with a single hardware histogram instead.
         """
-        _ = layout
+        source = qasm if isinstance(qasm, str) else _circuit_to_qasm(qasm)
+        declared = _declared_width(source)
+        prepared = prepare_isa_qasm(source, layout=layout, calibration=calibration)
+        qasm = prepared.qasm
+        calibration = prepared.calibration
+        identity = prepared.physical_qubits == list(range(len(prepared.physical_qubits)))
+        layout_map = None if identity else _layout_positions(layout)
         pauli = None
         if pauli_expectations is not None:
-            pauli = {str(k): [float(x) for x in v] for k, v in pauli_expectations.items()}
+            pauli = {
+                _remap_pauli_text(str(key), prepared.physical_qubits, layout_map, declared, identity): [
+                    float(value) for value in values
+                ]
+                for key, values in pauli_expectations.items()
+            }
         hist = None
         if counts is not None:
             hist = normalize_counts_bit_order(
@@ -728,8 +988,8 @@ class ZNEProClient:
         qasm: str,
         counts: Mapping[str, int],
         *,
-        observable: str,
-        observables: Sequence[str] | None = None,
+        observable: Any,
+        observables: Sequence[Any] | None = None,
         shots: int | None = None,
         calibration: HardwareCalibration | None = None,
         layout: Any = None,
@@ -747,21 +1007,29 @@ class ZNEProClient:
         Pauli index ``i``. The service performs single-run mitigation; callers
         do not fold circuits or submit multi-scale sweeps.
         """
-        payload = self.build_job_json(
+        prepared = prepare_isa_qasm(
             qasm,
-            counts,
-            observable=observable,
+            observable,
             observables=observables,
-            shots=shots,
-            calibration=calibration,
             layout=layout,
+            calibration=calibration,
+        )
+        ticket_observable = prepared.observable or (str(observable).strip() if observable is not None else "Z")
+        payload = self.build_job_json(
+            prepared.qasm,
+            counts,
+            observable=ticket_observable,
+            observables=prepared.observables,
+            shots=shots,
+            calibration=prepared.calibration,
+            layout=None,
             clip_box=clip_box,
             backend_name=backend_name,
             bit_order=bit_order,
         )
         return self.submit_and_wait(
             payload,
-            observable=observable,
+            observable=ticket_observable,
             hardware_backend=hardware_backend,
             timeout_s=timeout_s,
             poll_interval_s=poll_interval_s,
@@ -834,7 +1102,9 @@ __all__ = [
     "auto_extract_calibration",
     "build_neutral_atom_calibration",
     "canonical_job_bytes",
+    "PreparedIsaCircuit",
     "canonicalize_qasm",
+    "prepare_isa_qasm",
     "counts_from_braket",
     "counts_from_qiskit",
     "normalize_counts_bit_order",
