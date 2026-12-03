@@ -23,7 +23,7 @@ result = client.submit_job(
     observable="Z",
     calibration=None,
 )
-print(result["mitigated_expectation"])
+print(result.mitigated_expectation)
 ```
 
 `submit_job` runs the ticket lifecycle:
@@ -84,9 +84,10 @@ result = client.submit_job(prepared.qasm, counts, observable=prepared.observable
 
 `prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` maps a logical observable through that layout onto the same compacted wires. `submit_job` and `mitigate` compact a wide register automatically. Eagle `qreg q[127]`, Rigetti `qreg q[108]`, Heron `qreg q[156]`, and `qreg q[256]` all follow that rule. `ecr` is kept. `measure q[p] -> c[m]` keeps `c[m]`.
 
-The result exposes `joint_terms`, `raw_energy`, and `mitigated_energy`. Weight a Hamiltonian on the client:
+The result is a `MitigationResult`. Read `result.mitigated_expectation`. Weight a Hamiltonian on the client:
 
 ```python
+result.mitigated_expectation
 result.compute_weighted_energy({"Z0 Z1": -0.5, "X0": 0.2}, offset=-1.1)
 wallet = client.wallet()
 wallet.ems_balance

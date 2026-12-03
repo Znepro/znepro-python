@@ -60,20 +60,52 @@ Qubit keys are the logical OpenQASM indices after layout remap.
 
 The init body carries `target_observable` and an optional `hardware_backend`. The uploaded object is the job JSON above. Presigned query strings are credentials and must not be stored in a repository. The API bearer is sent only to the API origin, never to the presigned storage host.
 
-## Public receipt
+## Raw HTTP JSON receipt
 
-A completed receipt exposes:
+The sealed object keeps scalars under `metrics`. `joint_terms`, when present, is a list of Pauli rows. `raw_energy` and `mitigated_energy` are the service totals, before a caller Hamiltonian.
+
+```json
+{
+  "job_id": "task-1",
+  "status": "COMPLETED",
+  "metrics": {
+    "raw_expectation": 0.4,
+    "mitigated_expectation": 0.5,
+    "std_error": 0.01
+  },
+  "joint_terms": [
+    {"pauli": "Z0 Z1", "mitigated_expectation": 0.5}
+  ],
+  "raw_energy": 0.4,
+  "mitigated_energy": 0.5
+}
+```
+
+A receipt may name the raw hardware value `unmitigated_expectation` or `raw_hardware_expectation` instead of `raw_expectation`. Some status documents also copy `mitigated_expectation` to the top level. These fields stay on the JSON object:
 
 - `status`, `job_id`, `task_id`
 - `backend_name`, `target_observable` when set
 - `total_shots`, `execution_time_ms`
 - `metrics.mitigated_expectation`
-- `metrics.unmitigated_expectation`
+- `metrics.unmitigated_expectation` or `metrics.raw_expectation`
+- `metrics.std_error` when the service sends it
 - `metrics.mitigation_factor`, `metrics.mitigation_method`
 - `joint_terms`: per-Pauli mitigated expectations
-- `raw_energy` and `mitigated_energy`: service totals, before a caller Hamiltonian
+- `raw_energy` and `mitigated_energy`
 
-`MitigationResult.compute_weighted_energy` applies `sum(c_i * joint_terms[P_i]) + offset` on the client.
+## Python SDK `MitigationResult`
+
+`submit_job`, `mitigate`, and `submit_and_wait` return a `MitigationResult`. The canonical read is the attribute. These three expressions are the same number when the value is present in either place:
+
+```python
+result.mitigated_expectation
+result["mitigated_expectation"]
+result["metrics"]["mitigated_expectation"]
+```
+
+`result.raw_expectation` reads `raw_expectation`, then `unmitigated_expectation`, then `raw_hardware_expectation`. `result.std_error`, `result.joint_terms`, `result.raw_energy`, `result.mitigated_energy`, `result.calibration_applied`, `result.job_id`, and `result.engine_version` follow the same rule: a value stored only inside `metrics` is also visible as an attribute and as a top-level key. `result["status"]` remains the raw status string. `result.to_dict()` returns one object in which the top-level scalars and `metrics` agree.
+
+`result.compute_weighted_energy(hamiltonian, offset=0.0)` applies `sum(c_i * joint_terms[P_i]) + offset` on the client. `hamiltonian` is a map of Pauli label to coefficient, or a list of `(coefficient, Pauli)` pairs.
 
 `GET /v1/direct/wallet` returns `ems_balance` together with `wallet_balance_micro_usd` and `reserved_micro_usd`.
 

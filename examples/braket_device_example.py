@@ -26,7 +26,7 @@ def main() -> None:
         observable="ZZ",
         calibration=calibration,
     )
-    print(result["mitigated_expectation"], calibration.qubit_count())
+    print(result.mitigated_expectation, calibration.qubit_count())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.0
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.1
 
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: [https://znepro.com](https://znepro.com). Documentation: [https://znepro.com/docs](https://znepro.com/docs).
 
@@ -82,7 +82,7 @@ result = client.submit_job(
     observable="Z",
     calibration=None,  # omits hardware_calibration from JSON
 )
-print(result["mitigated_expectation"])
+print(result.mitigated_expectation)
 ```
 
 Equivalent payload builder:
@@ -114,7 +114,7 @@ result = client.submit_job(
     observables=["ZZ", "XX"],  # optional joint clique labels
     calibration=calibration,
 )
-print(result["mitigated_expectation"], result["unmitigated_expectation"])
+print(result.mitigated_expectation, result.raw_expectation)
 ```
 
 ### 3. Optional offline multi-scale harness (not required)
@@ -200,9 +200,10 @@ result = client.submit_job(prepared.qasm, counts, observable=prepared.observable
 
 ## Engine 0.2.0 receipts and wallet
 
-A completed `submit_job` / `mitigate` result is a `MitigationResult`. It still supports `result["status"]`. `joint_terms` maps each Pauli label to its mitigated expectation. `raw_energy` and `mitigated_energy` are the service totals. They are not multiplied by a chemistry or MaxCut Hamiltonian. Apply that Hamiltonian on the client:
+A completed `submit_job` / `mitigate` result is a `MitigationResult`. The canonical value is the attribute `result.mitigated_expectation`. `result["mitigated_expectation"]` and `result["metrics"]["mitigated_expectation"]` return that same number, whether the service put it at the top level or only inside `metrics`. `result.raw_expectation` is the raw hardware expectation (`raw_expectation`, or `unmitigated_expectation` when that is the name on the receipt). `result["status"]` still works. `joint_terms` maps each Pauli label to its mitigated expectation. `raw_energy` and `mitigated_energy` are the service totals. They are not multiplied by a chemistry or MaxCut Hamiltonian. Apply that Hamiltonian on the client:
 
 ```python
+print(result.mitigated_expectation)
 energy = result.compute_weighted_energy({"Z0 Z1": -0.5, "X0": 0.2}, offset=-1.1)
 energy = result.compute_weighted_energy([(-0.5, "Z0 Z1"), (0.2, "X0")], offset=-1.1)
 ```

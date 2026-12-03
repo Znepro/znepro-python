@@ -25,7 +25,7 @@ def main() -> None:
         observable="ZZ",
         calibration=calibration,
     )
-    print(result["mitigated_expectation"])
+    print(result.mitigated_expectation)
 
 
 if __name__ == "__main__":

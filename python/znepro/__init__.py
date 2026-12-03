@@ -27,7 +27,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -690,33 +690,167 @@ def _hamiltonian_terms(hamiltonian: Mapping[str, float] | Sequence[tuple[float, 
     raise ValueError("hamiltonian must be a Pauli map or a list of (coefficient, Pauli)")
 
 
+_NUMERIC_RECEIPT_KEYS = (
+    "mitigated_expectation",
+    "raw_expectation",
+    "unmitigated_expectation",
+    "std_error",
+    "mitigation_factor",
+    "calibrated_expectation",
+    "raw_hardware_expectation",
+    "mitigated_energy",
+    "raw_energy",
+)
+_TEXT_RECEIPT_KEYS = ("mitigation_method",)
+_BRIDGED_RECEIPT_KEYS = _NUMERIC_RECEIPT_KEYS + _TEXT_RECEIPT_KEYS
+
+
+def _document_mitigated_expectation(document: Mapping[str, Any]) -> Any:
+    """Read the mitigated expectation from ``metrics`` or the top level."""
+    metrics = document.get("metrics")
+    if isinstance(metrics, Mapping) and metrics.get("mitigated_expectation") is not None:
+        return metrics.get("mitigated_expectation")
+    return document.get("mitigated_expectation")
+
+
 class MitigationResult(dict):
     """Completed ticket receipt.
 
-    Dict access keeps every field the service sent. ``joint_terms`` is the
-    per-Pauli mitigated expectation. ``mitigated_energy`` is the service total
-    and is not multiplied by a caller Hamiltonian. Use
-    :meth:`compute_weighted_energy` for that sum.
+    Attribute access is the SDK contract: ``result.mitigated_expectation``.
+    ``result["mitigated_expectation"]`` and
+    ``result["metrics"]["mitigated_expectation"]`` return that same value.
+    A scalar that arrives only inside ``metrics``, or only at the top level,
+    is visible on both paths. When both are present and they differ, the
+    ``metrics`` value is the one all three paths return.
+
+    ``raw_expectation`` reads ``raw_expectation``, then
+    ``unmitigated_expectation``, then ``raw_hardware_expectation``.
+    ``joint_terms`` is the per-Pauli mitigated expectation.
+    ``mitigated_energy`` is the service total and is not multiplied by a
+    caller Hamiltonian. Use :meth:`compute_weighted_energy` for that sum.
     """
 
     @classmethod
     def from_document(cls, document: Mapping[str, Any]) -> MitigationResult:
         return cls(document)
 
+    def _metrics_view(self) -> dict[str, Any]:
+        raw_metrics = dict.get(self, "metrics")
+        view: dict[str, Any] = dict(raw_metrics) if isinstance(raw_metrics, Mapping) else {}
+        for key in _BRIDGED_RECEIPT_KEYS:
+            if view.get(key) is None and dict.get(self, key) is not None:
+                view[key] = dict.get(self, key)
+        if view.get("raw_expectation") is None:
+            for alias in ("unmitigated_expectation", "raw_hardware_expectation"):
+                if view.get(alias) is not None:
+                    view["raw_expectation"] = view[alias]
+                    break
+        for key in _NUMERIC_RECEIPT_KEYS:
+            if view.get(key) is not None:
+                view[key] = _optional_float(view[key])
+        return view
+
+    def _calibration_flag(self) -> bool | None:
+        for key in ("calibration_applied", "server_calibration_used"):
+            if not dict.__contains__(self, key):
+                continue
+            value = dict.get(self, key)
+            if value is None:
+                continue
+            return bool(value)
+        return None
+
+    def _text_field(self, key: str) -> str | None:
+        value = dict.get(self, key)
+        if isinstance(value, str) and value.strip():
+            return value
+        return None
+
+    @property
+    def metrics(self) -> dict[str, Any]:
+        return self._metrics_view()
+
+    @property
+    def mitigated_expectation(self) -> float | None:
+        return self._metrics_view().get("mitigated_expectation")
+
+    @property
+    def raw_expectation(self) -> float | None:
+        return self._metrics_view().get("raw_expectation")
+
+    @property
+    def std_error(self) -> float | None:
+        return self._metrics_view().get("std_error")
+
     @property
     def joint_terms(self) -> dict[str, float]:
-        return _joint_expectations(self.get("joint_terms"))
+        return _joint_expectations(dict.get(self, "joint_terms"))
 
     @property
     def raw_energy(self) -> float | None:
-        return _optional_float(self.get("raw_energy"))
+        return self._metrics_view().get("raw_energy")
 
     @property
     def mitigated_energy(self) -> float | None:
-        value = self.get("mitigated_energy")
-        if value is None and isinstance(self.get("metrics"), Mapping):
-            value = self["metrics"].get("mitigated_energy")
-        return _optional_float(value)
+        return self._metrics_view().get("mitigated_energy")
+
+    @property
+    def calibration_applied(self) -> bool | None:
+        return self._calibration_flag()
+
+    @property
+    def job_id(self) -> str | None:
+        return self._text_field("job_id")
+
+    @property
+    def engine_version(self) -> str | None:
+        return self._text_field("engine_version")
+
+    def __getitem__(self, key: str) -> Any:
+        if key == "metrics":
+            return self._metrics_view()
+        if key == "calibration_applied":
+            flag = self._calibration_flag()
+            if flag is None and not dict.__contains__(self, key):
+                raise KeyError(key)
+            if flag is None:
+                return dict.__getitem__(self, key)
+            return flag
+        if key in _BRIDGED_RECEIPT_KEYS:
+            view = self._metrics_view()
+            if key not in view or view[key] is None:
+                raise KeyError(key)
+            return view[key]
+        return dict.__getitem__(self, key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key: object) -> bool:
+        if key == "metrics":
+            return True
+        try:
+            self[key]  # type: ignore[index]
+        except KeyError:
+            return False
+        return True
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the receipt with top-level and ``metrics`` scalars unified."""
+        exported = {key: dict.__getitem__(self, key) for key in dict.keys(self)}
+        metrics = self._metrics_view()
+        if metrics or "metrics" in exported:
+            exported["metrics"] = dict(metrics)
+        for key in _BRIDGED_RECEIPT_KEYS:
+            if key in metrics and metrics[key] is not None:
+                exported[key] = metrics[key]
+        flag = self._calibration_flag()
+        if flag is not None and exported.get("calibration_applied") is None:
+            exported["calibration_applied"] = flag
+        return exported
 
     def compute_weighted_energy(
         self,
@@ -1093,7 +1227,7 @@ class ZNEProClient:
                     if isinstance(view, dict):
                         _raise_if_terminal_failure(view)
                         kind = str(view.get("kind") or view.get("status") or "")
-                        if kind in {"TASK_COMPLETED", "COMPLETED"} and view.get("mitigated_expectation") is not None:
+                        if kind in {"TASK_COMPLETED", "COMPLETED"} and _document_mitigated_expectation(view) is not None:
                             return MitigationResult.from_document(view)
                         fresh = view.get("get_url") or view.get("output_presigned_url") or view.get("download_url")
                         if isinstance(fresh, str) and fresh and fresh != output_presigned_url:

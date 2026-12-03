@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- `MitigationResult` is the single receipt contract. `result.mitigated_expectation`, `result["mitigated_expectation"]`, and `result["metrics"]["mitigated_expectation"]` return the same value whether the service sent the scalar at the top level or only inside `metrics`.
+- `result.raw_expectation` reads `raw_expectation`, then `unmitigated_expectation`. `result.std_error`, `result.joint_terms`, `result.raw_energy`, `result.mitigated_energy`, `result.calibration_applied`, `result.job_id`, and `result.engine_version` are attributes. `result.to_dict()` writes the unified object.
+- Python snippets in the README and examples use `result.mitigated_expectation` and `result.compute_weighted_energy`.
+
 ## 1.1.0
 
 - Compatible with ZNEPro engine `0.2.0`.

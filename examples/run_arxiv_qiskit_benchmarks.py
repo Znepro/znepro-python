@@ -57,7 +57,7 @@ def main() -> None:
             shots=sum(case["counts"].values()),
             calibration=None,
         )
-        print(case["name"], result.get("mitigated_expectation"))
+        print(case["name"], result.mitigated_expectation)
 
 
 if __name__ == "__main__":

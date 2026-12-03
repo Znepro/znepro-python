@@ -36,7 +36,7 @@ def main() -> None:
     if os.environ.get("ZNEPRO_API_KEY"):
         client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])
         result = client.submit_and_wait(json.dumps(payload), observable="Z")
-        print(result["mitigated_expectation"])
+        print(result.mitigated_expectation)
 
 
 if __name__ == "__main__":
