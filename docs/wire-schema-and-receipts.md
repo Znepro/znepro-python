@@ -70,6 +70,12 @@ A completed receipt exposes:
 - `metrics.mitigated_expectation`
 - `metrics.unmitigated_expectation`
 - `metrics.mitigation_factor`, `metrics.mitigation_method`
+- `joint_terms`: per-Pauli mitigated expectations
+- `raw_energy` and `mitigated_energy`: service totals, before a caller Hamiltonian
+
+`MitigationResult.compute_weighted_energy` applies `sum(c_i * joint_terms[P_i]) + offset` on the client.
+
+`GET /v1/direct/wallet` returns `ems_balance` together with `wallet_balance_micro_usd` and `reserved_micro_usd`.
 
 When the service applied a calibration card it also attests that use:
 

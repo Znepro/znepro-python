@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Compatible with ZNEPro engine `0.2.0`.
+- `prepare_isa_qasm`, `submit_job`, and `mitigate` compact wide transpiled registers (`qreg q[108]`, `qreg q[127]`, `qreg q[156]`, `qreg q[256]`), keep native `ecr`, `cz`, `cx`, `sx`, `rz`, `x`, and `id`, and preserve `measure q[p] -> c[m]`. The payload carries `physical_qubit_map`. An observable on an idle wire raises `ValueError`.
+- A completed receipt is a `MitigationResult` with `joint_terms`, `raw_energy`, and `mitigated_energy`. `compute_weighted_energy` applies a caller Hamiltonian: `sum(c_i * joint_terms[P_i]) + offset`.
+- `ZNEProClient.wallet` reads `GET /v1/direct/wallet` and returns `ems_balance`.
+- Calibration cards remain the public IBM, Rigetti (`Cepheus-1-108Q`, `Aspen-M-3`), trapped-ion, and gate-model neutral-atom formats.
+
 ## 1.0.5
 
 - Publish both macOS wheels from Linux with Zig, together with the Linux wheels, the Windows wheel, and the source distribution. Every file is uploaded by GitHub Actions trusted publishing.

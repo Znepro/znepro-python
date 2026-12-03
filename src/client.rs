@@ -260,6 +260,15 @@ pub struct R2JobStatusResponse {
     /// Worker build identifier, when the receipt includes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_version: Option<String>,
+    /// Per-Pauli rows. Each row carries the mitigated expectation for that label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint_terms: Option<serde_json::Value>,
+    /// Sum of the unweighted raw Pauli expectations, when the service sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_energy: Option<f64>,
+    /// Service energy before a caller Hamiltonian is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mitigated_energy: Option<f64>,
     /// True on the calibrated arm and false on the zero-telemetry arm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_calibration_used: Option<bool>,
@@ -291,7 +300,10 @@ mod receipt_tests {
             "calibration_applied": false,
             "calibration_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "server_version": "1.0.0",
-            "engine_version": "2026.11.13",
+            "engine_version": "0.2.0",
+            "raw_energy": -1.5,
+            "mitigated_energy": -0.2,
+            "joint_terms": [{"pauli": "Z0 Z1", "mitigated_expectation": -0.4}],
             "metrics": {"mitigated_expectation": 0.9}
         }"#;
         let parsed: R2JobStatusResponse = serde_json::from_str(raw).expect("receipt");
@@ -316,8 +328,13 @@ mod receipt_tests {
         assert_eq!(back["calibration_applied"], false);
         assert_eq!(back["calibration_sha256"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
         assert_eq!(back["server_version"], "1.0.0");
-        assert_eq!(parsed.engine_version.as_deref(), Some("2026.11.13"));
-        assert_eq!(back["engine_version"], "2026.11.13");
+        assert_eq!(parsed.engine_version.as_deref(), Some("0.2.0"));
+        assert_eq!(back["engine_version"], "0.2.0");
+        assert_eq!(parsed.raw_energy, Some(-1.5));
+        assert_eq!(parsed.mitigated_energy, Some(-0.2));
+        assert_eq!(back["raw_energy"], -1.5);
+        assert_eq!(back["mitigated_energy"], -0.2);
+        assert_eq!(back["joint_terms"][0]["pauli"], "Z0 Z1");
         assert!(back.get("extra").is_none());
     }
 }

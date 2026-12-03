@@ -60,6 +60,7 @@ def test_heron_register_compacts_like_a_10_qubit_circuit():
     assert "qreg q[10];" in payload["qasm"]
     assert "qreg q[156];" not in payload["qasm"]
     assert payload["clique_observables"] == ["Z0 Z1"]
+    assert payload["physical_qubit_map"] == WIRES
 
 
 def test_last_heron_wire_compacts_to_the_final_active_index():
@@ -79,6 +80,22 @@ def test_last_heron_wire_compacts_to_the_final_active_index():
     assert small.physical_qubits == [1, 4, 9, 16, 26]
     assert "qreg q[5];" in small.qasm
     assert small.observable == "Z4"
+
+
+@pytest.mark.parametrize("declared", [108, 127, 156, 256])
+def test_wide_device_registers_keep_ecr_and_classical_bits(declared: int):
+    wires = [1, declared // 2, declared - 1]
+    body = f"sx q[{wires[0]}];\nrz(0.5) q[{wires[1]}];\necr q[{wires[0]}], q[{wires[1]}];\n"
+    body += f"cz q[{wires[1]}], q[{wires[2]}];\nid q[{wires[2]}];\n"
+    measures = "".join(f"measure q[{wire}] -> c[{slot}];\n" for slot, wire in enumerate(reversed(wires)))
+    wide = f"OPENQASM 2.0;\nqreg q[{declared}];\ncreg c[3];\n" + body + measures
+    prepared = prepare_isa_qasm(wide, observable=f"Z{wires[0]} X{wires[2]}")
+    assert prepared.physical_qubits == wires
+    assert f"qreg q[{declared}];" not in prepared.qasm
+    assert "qreg q[3];" in prepared.qasm
+    assert "ecr q[0], q[1];" in prepared.qasm
+    assert "measure q[2] -> c[0];" in prepared.qasm
+    assert prepared.observable == "Z0 X2"
 
 
 def test_logical_and_device_observables_land_on_the_same_wires():

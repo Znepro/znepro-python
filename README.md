@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.0.5
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.0
 
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: [https://znepro.com](https://znepro.com). Documentation: [https://znepro.com/docs](https://znepro.com/docs).
 
@@ -196,7 +196,27 @@ prepared = znepro.prepare_isa_qasm(qasm, observable=isa_observable)
 result = client.submit_job(prepared.qasm, counts, observable=prepared.observable, bit_order="qiskit")
 ```
 
-`prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` accepts the logical `SparsePauliOp` plus the transpiler layout and produces the same compacted observable. `submit_job` and `mitigate` run this compaction on their own, so a raw `qreg q[156]` payload is still billed and solved on the active wires.
+`prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` accepts the logical `SparsePauliOp` plus the transpiler layout and produces the same compacted observable. `submit_job` and `mitigate` run this compaction on their own, so a raw `qreg q[156]` payload is still billed and solved on the active wires. The same helper accepts Eagle `qreg q[127]` (`ecr`), Rigetti `qreg q[108]`, and wider registers such as `qreg q[256]`. Native `ecr`, `cz`, `cx`, `sx`, `rz`, `x`, and `id` stay in the compacted program. `measure q[p] -> c[m]` keeps the classical bit `c[m]`.
+
+## Engine 0.2.0 receipts and wallet
+
+A completed `submit_job` / `mitigate` result is a `MitigationResult`. It still supports `result["status"]`. `joint_terms` maps each Pauli label to its mitigated expectation. `raw_energy` and `mitigated_energy` are the service totals. They are not multiplied by a chemistry or MaxCut Hamiltonian. Apply that Hamiltonian on the client:
+
+```python
+energy = result.compute_weighted_energy({"Z0 Z1": -0.5, "X0": 0.2}, offset=-1.1)
+energy = result.compute_weighted_energy([(-0.5, "Z0 Z1"), (0.2, "X0")], offset=-1.1)
+```
+
+A missing Pauli raises `ValueError`.
+
+```python
+wallet = client.wallet()
+wallet.ems_balance
+```
+
+`wallet()` calls `GET /v1/direct/wallet`.
+
+Calibration cards stay the public formats for IBM Quantum, Rigetti (`Cepheus-1-108Q`, `Aspen-M-3`), trapped ions, and gate-model neutral atoms. See the hardware-adapter guide.
 
 ## Rust Quickstart
 

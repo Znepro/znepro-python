@@ -27,13 +27,14 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.0.5"
+__version__ = "1.1.0"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
 PATH_CLIENT_TASK_INIT = "/api/v1/client/tasks/init"
 PATH_CLIENT_TASK_COMMIT = "/api/v1/client/tasks/commit"
 PATH_TASKS = "/v1/tasks"
+PATH_DIRECT_WALLET = "/v1/direct/wallet"
 
 Transport = Callable[[str, str, bytes | None, dict[str, str], float], tuple[int, bytes]]
 
@@ -454,6 +455,34 @@ def _declared_width(qasm: str) -> int | None:
     return None
 
 
+def _compact_unpacked_payload(payload: str, observable: str) -> tuple[str, str]:
+    """Compact a raw ISA payload and keep the ticket observable on the same wires."""
+    try:
+        document = json.loads(payload)
+    except json.JSONDecodeError:
+        return payload, observable
+    if not isinstance(document, dict) or not isinstance(document.get("qasm"), str):
+        return payload, observable
+    prepared = prepare_isa_qasm(document["qasm"], observable)
+    identity = prepared.physical_qubits == list(range(len(prepared.physical_qubits)))
+    if identity or not prepared.physical_qubits:
+        return payload, observable
+    document["qasm"] = prepared.qasm
+    document["physical_qubit_map"] = prepared.physical_qubits
+    if prepared.observable:
+        document["clique_observables"] = list(prepared.observables or (prepared.observable,))
+    text = json.dumps(document, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    return text, prepared.observable or observable
+
+
+def _is_coeff_token(token: str) -> bool:
+    try:
+        number = float(token)
+    except ValueError:
+        return False
+    return number == number and number not in (float("inf"), float("-inf"))
+
+
 def _layout_positions(layout: Any) -> list[int] | None:
     if layout is None:
         return None
@@ -560,7 +589,9 @@ def _remap_pauli_text(
         return text
     index = {qubit: slot for slot, qubit in enumerate(physical)}
     pieces = []
-    for token in tokens:
+    for token in text.replace("*", " ").split():
+        if token == "*" or _is_coeff_token(token):
+            continue
         letter = token[0].upper()
         if letter not in {"I", "X", "Y", "Z"} or not token[1:].isdigit():
             raise ValueError(f"observable token {token!r} is not an indexed Pauli")
@@ -598,6 +629,145 @@ def canonical_job_bytes(payload_json: str) -> bytes:
         document["backend_name"] = "superconducting"
     text = json.dumps(document, separators=(",", ":"), sort_keys=True, allow_nan=False)
     return text.encode("utf-8")
+
+
+def _pauli_key(label: str) -> str:
+    return " ".join(str(label).strip().upper().split())
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise ValueError("receipt energy is not a finite number")
+    return number
+
+
+def _joint_expectations(raw: Any) -> dict[str, float]:
+    """Map each Pauli label to its mitigated expectation."""
+    if raw is None:
+        return {}
+    found: dict[str, float] = {}
+
+    def remember(label: Any, value: Any) -> None:
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("joint_terms entry is missing a Pauli label")
+        number = _optional_float(value)
+        if number is None:
+            raise ValueError(f"joint_terms entry {label!r} is missing mitigated_expectation")
+        found[_pauli_key(label)] = number
+
+    if isinstance(raw, Mapping):
+        for label, value in raw.items():
+            if isinstance(value, Mapping):
+                remember(label, value.get("mitigated_expectation"))
+            else:
+                remember(label, value)
+        return found
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        for item in raw:
+            if not isinstance(item, Mapping):
+                raise ValueError("joint_terms entry is not an object")
+            remember(item.get("pauli"), item.get("mitigated_expectation"))
+        return found
+    raise ValueError("joint_terms must be a mapping or a list of Pauli rows")
+
+
+def _hamiltonian_terms(hamiltonian: Mapping[str, float] | Sequence[tuple[float, str]]) -> list[tuple[float, str]]:
+    if isinstance(hamiltonian, Mapping):
+        return [(float(coeff), str(pauli)) for pauli, coeff in hamiltonian.items()]
+    if isinstance(hamiltonian, Sequence) and not isinstance(hamiltonian, (str, bytes)):
+        terms: list[tuple[float, str]] = []
+        for item in hamiltonian:
+            if not isinstance(item, tuple) or len(item) != 2 or isinstance(item[1], (int, float)):
+                raise ValueError("hamiltonian list entries must be (coefficient, Pauli)")
+            coeff, pauli = item
+            if not isinstance(pauli, str):
+                raise ValueError("hamiltonian list entries must be (coefficient, Pauli)")
+            terms.append((float(coeff), pauli))
+        return terms
+    raise ValueError("hamiltonian must be a Pauli map or a list of (coefficient, Pauli)")
+
+
+class MitigationResult(dict):
+    """Completed ticket receipt.
+
+    Dict access keeps every field the service sent. ``joint_terms`` is the
+    per-Pauli mitigated expectation. ``mitigated_energy`` is the service total
+    and is not multiplied by a caller Hamiltonian. Use
+    :meth:`compute_weighted_energy` for that sum.
+    """
+
+    @classmethod
+    def from_document(cls, document: Mapping[str, Any]) -> MitigationResult:
+        return cls(document)
+
+    @property
+    def joint_terms(self) -> dict[str, float]:
+        return _joint_expectations(self.get("joint_terms"))
+
+    @property
+    def raw_energy(self) -> float | None:
+        return _optional_float(self.get("raw_energy"))
+
+    @property
+    def mitigated_energy(self) -> float | None:
+        value = self.get("mitigated_energy")
+        if value is None and isinstance(self.get("metrics"), Mapping):
+            value = self["metrics"].get("mitigated_energy")
+        return _optional_float(value)
+
+    def compute_weighted_energy(
+        self,
+        hamiltonian: Mapping[str, float] | Sequence[tuple[float, str]],
+        offset: float = 0.0,
+    ) -> float:
+        """Return ``sum(c_i * joint_terms[P_i]) + offset``.
+
+        ``hamiltonian`` is a map of Pauli label to coefficient, or a list of
+        ``(coefficient, Pauli)`` pairs. A label that is not in ``joint_terms``
+        raises ``ValueError``.
+        """
+        expectations = self.joint_terms
+        if not expectations:
+            raise ValueError("receipt has no joint_terms")
+        total = float(offset)
+        if total != total or total in (float("inf"), float("-inf")):
+            raise ValueError("offset is not a finite number")
+        for coeff, pauli in _hamiltonian_terms(hamiltonian):
+            key = _pauli_key(pauli)
+            if key not in expectations:
+                raise ValueError(f"hamiltonian term {pauli!r} is not in joint_terms")
+            total += coeff * expectations[key]
+        return total
+
+
+@dataclass(frozen=True)
+class WalletBalance:
+    """Prepaid wallet view from ``GET /v1/direct/wallet``."""
+
+    ems_balance: int
+    wallet_balance_micro_usd: int
+    reserved_micro_usd: int
+    ok: bool
+    entries: tuple[dict[str, Any], ...]
+
+
+def _wallet_balance(document: Mapping[str, Any]) -> WalletBalance:
+    if "ems_balance" not in document:
+        raise RuntimeError("wallet response did not include ems_balance")
+    entries = document.get("entries") or ()
+    if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)):
+        raise RuntimeError("wallet entries are not a list")
+    rows = tuple(dict(item) for item in entries if isinstance(item, Mapping))
+    return WalletBalance(
+        ems_balance=int(document["ems_balance"]),
+        wallet_balance_micro_usd=int(document.get("wallet_balance_micro_usd") or 0),
+        reserved_micro_usd=int(document.get("reserved_micro_usd") or 0),
+        ok=bool(document.get("ok", True)),
+        entries=rows,
+    )
 
 
 def _raise_if_terminal_failure(document: Mapping[str, Any]) -> None:
@@ -712,7 +882,7 @@ class ZNEProClient:
             bit_order,
             num_qubits=_measured_qubit_count(qasm),
         )
-        return _core.build_job_request_json(
+        payload = _core.build_job_request_json(
             qasm,
             histogram,
             observables=labels,
@@ -721,6 +891,11 @@ class ZNEProClient:
             backend_name=backend_name,
             shots=None if shots is None else int(shots),
         )
+        if prepared.physical_qubits and prepared.physical_qubits != list(range(len(prepared.physical_qubits))):
+            document = json.loads(payload)
+            document["physical_qubit_map"] = prepared.physical_qubits
+            payload = json.dumps(document, separators=(",", ":"), sort_keys=True, allow_nan=False)
+        return payload
 
     @staticmethod
     def build_histogram_job_json(
@@ -875,7 +1050,7 @@ class ZNEProClient:
         encryption_key_hex: str | None = None,
         poll_interval_s: float = 1.0,
         max_wait_s: float = 120.0,
-    ) -> dict[str, Any]:
+    ) -> MitigationResult:
         """Poll the sealed result object, or `GET /v1/tasks/{task_id}`."""
         deadline = time.monotonic() + max_wait_s
         interval = max(0.1, float(poll_interval_s))
@@ -900,7 +1075,7 @@ class ZNEProClient:
                     else:
                         if document is not None:
                             _raise_if_terminal_failure(document)
-                            return document
+                            return MitigationResult.from_document(document)
                         last_error = "receipt is not an object"
                 elif status not in (404, 403, 401):
                     last_error = f"R2 GET HTTP {status}"
@@ -919,7 +1094,7 @@ class ZNEProClient:
                         _raise_if_terminal_failure(view)
                         kind = str(view.get("kind") or view.get("status") or "")
                         if kind in {"TASK_COMPLETED", "COMPLETED"} and view.get("mitigated_expectation") is not None:
-                            return view
+                            return MitigationResult.from_document(view)
                         fresh = view.get("get_url") or view.get("output_presigned_url") or view.get("download_url")
                         if isinstance(fresh, str) and fresh and fresh != output_presigned_url:
                             output_presigned_url = fresh
@@ -939,6 +1114,19 @@ class ZNEProClient:
             return document
         return None
 
+    def wallet(self) -> WalletBalance:
+        """Read the prepaid wallet, including ``ems_balance``."""
+        status, raw = self._request("GET", PATH_DIRECT_WALLET)
+        if status != 200:
+            raise RuntimeError(f"ZNEPro wallet HTTP {status}: {raw.decode('utf-8', errors='replace')}")
+        try:
+            document = json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("wallet response is not JSON") from exc
+        if not isinstance(document, dict):
+            raise RuntimeError("wallet response is not an object")
+        return _wallet_balance(document)
+
     def submit_and_wait(
         self,
         payload_json: str,
@@ -948,7 +1136,7 @@ class ZNEProClient:
         timeout_s: float | None = None,
         poll_interval_s: float = 1.0,
         bit_order: BitOrder = "q0_left",
-    ) -> dict[str, Any]:
+    ) -> MitigationResult:
         """Full R2 ticket lifecycle: init → PUT sealed job → commit → poll result.
 
         ``qasm`` inside ``payload_json`` is canonicalized before the object is sealed,
@@ -999,7 +1187,7 @@ class ZNEProClient:
         clip_box: bool | None = None,
         backend_name: str | None = None,
         bit_order: BitOrder = "q0_left",
-    ) -> dict[str, Any]:
+    ) -> MitigationResult:
         """Primary API: one hardware run → one R2 ticket → mitigated result.
 
         Pass the measured bitstring ``counts`` (and optional ``calibration``).
@@ -1027,6 +1215,10 @@ class ZNEProClient:
             backend_name=backend_name,
             bit_order=bit_order,
         )
+        if prepared.physical_qubits and prepared.physical_qubits != list(range(len(prepared.physical_qubits))):
+            document = json.loads(payload)
+            document["physical_qubit_map"] = prepared.physical_qubits
+            payload = json.dumps(document, separators=(",", ":"), sort_keys=True, allow_nan=False)
         return self.submit_and_wait(
             payload,
             observable=ticket_observable,
@@ -1049,7 +1241,10 @@ class ZNEProClient:
         """Submit a pre-built payload through the R2 ticket path and return JSON text.
 
         ``bit_order`` rewrites ``shots`` onto ``q0_left`` before the object is sealed.
+        An uncompacted ``qreg q[N]`` is compacted, and the observable is rewritten
+        onto those wires, before the object is sealed.
         """
+        payload, observable = _compact_unpacked_payload(payload, observable)
         result = self.submit_and_wait(
             payload,
             observable=observable,
@@ -1098,6 +1293,9 @@ __all__ = [
     "PATH_CLIENT_TASK_COMMIT",
     "PATH_CLIENT_TASK_INIT",
     "PATH_TASKS",
+    "MitigationResult",
+    "PATH_DIRECT_WALLET",
+    "WalletBalance",
     "ZNEProClient",
     "auto_extract_calibration",
     "build_neutral_atom_calibration",
