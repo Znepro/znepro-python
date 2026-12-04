@@ -1,5 +1,7 @@
 # Wire schema and receipts
 
+Videos: [Inputs: circuit, counts, observables, and bit order](https://www.youtube.com/watch?v=f8WOinoywBA) · [Options and calibration](https://www.youtube.com/watch?v=PbjHb6FT9zQ)
+
 ## Job object
 
 A primary job is one histogram:

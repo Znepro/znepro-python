@@ -276,6 +276,16 @@ let multi = ZneproJobRequest::multi_scale(
 - [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
 - [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies, including the engine 0.1.8 replay (25-case zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3)
 
+## Video guide
+
+These videos follow the usage guide, one step at a time.
+
+1. [Install and first run](https://www.youtube.com/watch?v=SOEr-U80EJ4) — [Quickstart](https://github.com/Znepro/znepro-python/blob/main/docs/quickstart.md)
+2. [Adding ZNEPro to a Qiskit pipeline](https://www.youtube.com/watch?v=OYuHyvVnQZA) — [IBM Quantum (Qiskit)](https://github.com/Znepro/znepro-python/blob/main/docs/hardware-adapters.md)
+3. [Inputs: circuit, counts, observables, and bit order](https://www.youtube.com/watch?v=f8WOinoywBA) — [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
+4. [Options and calibration](https://www.youtube.com/watch?v=PbjHb6FT9zQ) — [Calibration card](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
+5. [Reading the output](https://www.youtube.com/watch?v=xi60BdQ9In0) — [Docs](https://www.znepro.com/docs)
+
 ## Repository layout
 
 | Path | Contents |
