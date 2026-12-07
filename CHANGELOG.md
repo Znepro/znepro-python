@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+- The optional `qiskit` extra and the `dev` extra require `qiskit>=2.0,<3`. Qiskit 1 is outside the supported range.
+
 ## 1.1.1
 
 - `MitigationResult` is the single receipt contract. `result.mitigated_expectation`, `result["mitigated_expectation"]`, and `result["metrics"]["mitigated_expectation"]` return the same value whether the service sent the scalar at the top level or only inside `metrics`.

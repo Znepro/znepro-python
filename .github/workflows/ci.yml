@@ -22,7 +22,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install maturin pytest qiskit cryptography
+          .venv/bin/python -m pip install maturin pytest "qiskit>=2.0,<3" cryptography
           .venv/bin/maturin develop --release
       - name: Python tests and leak scan
         run: .venv/bin/pytest tests/ -v
