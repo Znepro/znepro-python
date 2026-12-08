@@ -1,6 +1,6 @@
 # ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.2
 
-Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: [https://znepro.com](https://znepro.com). Documentation: [https://znepro.com/docs](https://znepro.com/docs).
+Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: https://znepro.com — documentation: https://znepro.com/docs
 
 Built around a zero-internal-dependency Rust core with native Python `abi3` bindings (`Python >= 3.10`), this SDK normalizes raw device telemetry—coherence times ($T_1, T_2$), native 1Q/2Q gate infidelities, gate durations, and asymmetric readout assignment errors—into deterministic JSON payloads for the live **R2 ticket** API at `https://api.znepro.com`.
 
@@ -22,7 +22,7 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 
 ## Accounts
 
-Sign in at [https://znepro.com/login](https://znepro.com/login) with a passwordless email one-time code, or with Google or GitHub. Create an API key at [https://znepro.com/dashboard](https://znepro.com/dashboard).
+Sign in at https://znepro.com/login with a passwordless email one-time code, or with Google or GitHub. Create an API key at https://znepro.com/dashboard after signing in.
 
 A card-verified account starts with 25,000 effective measurement shots (EMS). A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10. EMS is an accounting quantity, `G * S + M * 100`, where `S` is the submitted shot count, `G` is the number of qubit-wise commuting groups, and `M` is the number of Pauli terms. The minimum accepted `S` in that meter is 2,000. The meter does not add a circuit execution.
 
@@ -284,7 +284,7 @@ These videos follow the usage guide, one step at a time.
 2. [Adding ZNEPro to a Qiskit pipeline](https://www.youtube.com/watch?v=OYuHyvVnQZA) — [IBM Quantum (Qiskit)](https://github.com/Znepro/znepro-python/blob/main/docs/hardware-adapters.md)
 3. [Inputs: circuit, counts, observables, and bit order](https://www.youtube.com/watch?v=f8WOinoywBA) — [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
 4. [Options and calibration](https://www.youtube.com/watch?v=PbjHb6FT9zQ) — [Calibration card](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
-5. [Reading the output](https://www.youtube.com/watch?v=xi60BdQ9In0) — [Docs](https://www.znepro.com/docs)
+5. [Reading the output](https://www.youtube.com/watch?v=xi60BdQ9In0) — Docs: https://www.znepro.com/docs
 
 ## Repository layout
 
