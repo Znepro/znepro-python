@@ -1,5 +1,9 @@
 # ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.2
 
+[![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
+[![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
+[![Qiskit 2.x](https://img.shields.io/badge/Qiskit-2.x-6929c4)](https://qiskit.github.io/ecosystem/p/7b8f07f7/)
+
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: https://znepro.com — documentation: https://znepro.com/docs
 
 Built around a zero-internal-dependency Rust core with native Python `abi3` bindings (`Python >= 3.10`), this SDK normalizes raw device telemetry—coherence times ($T_1, T_2$), native 1Q/2Q gate infidelities, gate durations, and asymmetric readout assignment errors—into deterministic JSON payloads for the live **R2 ticket** API at `https://api.znepro.com`.
