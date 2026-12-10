@@ -2,11 +2,14 @@
 
 Video: [Install and first run](https://www.youtube.com/watch?v=SOEr-U80EJ4)
 
-One hardware execution becomes one R2 ticket. The client sends OpenQASM, the measured bitstring histogram, the target observable, and an optional calibration card. The service performs single-run mitigation. Callers do not fold the circuit and do not submit a multi-scale sweep for a production job.
+One hardware execution becomes one R2 ticket. Production Engine `v0.2.0` is single-execution ($\lambda = 1$) post-processing: calibrated channel recovery and Heisenberg operator-walk post-processing on that histogram, with zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. The client sends OpenQASM, the measured bitstring histogram, the target observable, and an optional calibration card.
 
-Sign in at `https://znepro.com/login` with a passwordless email one-time code, or with Google or GitHub, and create a key at `https://znepro.com/dashboard`. A card-verified account starts with 25,000 EMS. A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10.
+A direct console key and an AWS Marketplace key are both `znepro_live_...` values in `ZNEPRO_API_KEY`. The SDK call does not change.
 
-The default API host is `https://api.znepro.com`. Histogram character `i` is `q[i]` (`q0_left`). Pauli index `i` in `"ZII"` is the same qubit. Pass `bit_order="qiskit"` when `counts` come from `get_counts()`.
+- Direct console: sign up at [https://www.znepro.com](https://www.znepro.com). A card-verified account starts with 25,000 EMS. A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10.
+- AWS Marketplace: subscribe at [ZNEPro Quantum Error Mitigation Platform](https://aws.amazon.com/marketplace/pp/prodview-57wqi7fpn22oy) (25,000 free EMS), then bind a work email at [https://www.znepro.com/aws-marketplace](https://www.znepro.com/aws-marketplace). Later sign-in is [https://www.znepro.com/aws/login](https://www.znepro.com/aws/login). Overage is metered as `kilo_effective_shots` (1 unit = 1,000 overage EMS, with sub-1,000 EMS carry-over). `EMS = G * S + M * 100` and `S` is at least 2,000.
+
+The default API host is `https://api.znepro.com`. Histogram character `i` is `q[i]` (`q0_left`). Pauli index `i` in `"ZII"` is the same qubit. Pass `bit_order="qiskit"` when `counts` come from `get_counts()`. Joint and multi-term Pauli observables are accepted up to 4,096 qubits (indices `0-4095`).
 
 ## Python
 
@@ -15,14 +18,16 @@ pip install znepro
 ```
 
 ```python
+import os
 from znepro import ZNEProClient
 
-client = ZNEProClient(api_key="your-api-key")
+client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])
 result = client.submit_job(
     qasm="OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[1];\nh q[0];\n",
     counts={"0": 2100, "1": 1900},
     shots=4000,
     observable="Z",
+    hardware_backend="ibm_fez",
     calibration=None,
 )
 print(result.mitigated_expectation)
@@ -81,7 +86,13 @@ isa_circuit = pm.run(circuit)
 isa_observable = observable.apply_layout(isa_circuit.layout)
 qasm = qiskit.qasm2.dumps(isa_circuit)
 prepared = znepro.prepare_isa_qasm(qasm, observable=isa_observable)
-result = client.submit_job(prepared.qasm, counts, observable=prepared.observable, bit_order="qiskit")
+result = client.submit_job(
+    prepared.qasm,
+    counts,
+    observable=prepared.observable,
+    hardware_backend="ibm_fez",
+    bit_order="qiskit",
+)
 ```
 
 `prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` maps a logical observable through that layout onto the same compacted wires. `submit_job` and `mitigate` compact a wide register automatically. Eagle `qreg q[127]`, Rigetti `qreg q[108]`, Heron `qreg q[156]`, and `qreg q[256]` all follow that rule. `ecr` is kept. `measure q[p] -> c[m]` keeps `c[m]`.

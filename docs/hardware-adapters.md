@@ -2,13 +2,13 @@
 
 Video: [Adding ZNEPro to a Qiskit pipeline](https://www.youtube.com/watch?v=OYuHyvVnQZA)
 
-Each adapter reads vendor telemetry and emits the canonical `hardware_calibration` object. A partial card does not copy the median of the measured rows into `default_error_1q` or `default_error_2q`, so unmeasured qubits and edges stay on the uncalibrated model. A scalar readout fidelity `F` becomes the symmetric pair `(1-F)/2`. `NaN`, infinities, and values outside the physical bounds are dropped. Qubit and edge maps are serialized in deterministic order.
+Production Engine `v0.2.0` builds the calibration card on the server from the telemetry these adapters extract. Each adapter reads vendor telemetry and emits the canonical `hardware_calibration` object. Joint and multi-term Pauli observables are accepted up to 4,096 qubits (indices `0-4095`). A partial card does not copy the median of the measured rows into `default_error_1q` or `default_error_2q`, so unmeasured qubits and edges stay on the uncalibrated model. A scalar readout fidelity `F` becomes the symmetric pair `(1-F)/2`. `NaN`, infinities, and values outside the physical bounds are dropped. Qubit and edge maps are serialized in deterministic order.
 
 Layout remapping projects a full-chip table onto the physical qubits used by a transpiled circuit. Pass `layout` as a logical-to-physical list. Edges that touch an unmapped qubit are removed.
 
 ## IBM Quantum (Qiskit)
 
-`extract_from_qiskit(backend, layout=isa_circuit)` reads a `BackendV2` or `Target`. Virtual `rz` gates are ignored so a zero-duration frame change is not treated as a physical error. Asymmetric readout probabilities are kept when the backend exposes them.
+`extract_from_qiskit(backend, layout=isa_circuit)` reads a `BackendV2` or `Target`, including `ibm_fez` (IBM Heron r2, 156 qubits). Virtual `rz` gates are ignored so a zero-duration frame change is not treated as a physical error. Asymmetric readout probabilities are kept when the backend exposes them. Pass `hardware_backend="ibm_fez"` on `submit_job` when that is the device, and `bit_order="qiskit"` when `counts` come from `get_counts()`.
 
 ```python
 from znepro import extract_from_qiskit
@@ -17,7 +17,7 @@ calibration = extract_from_qiskit(backend, layout=[10, 11, 12])
 
 ## AWS Braket
 
-`extract_from_braket(device, layout=[0, 1, 2])` accepts standardized gate-model properties and provider payloads for Rigetti, IonQ, and IQM. IQM's 1-based node labels are rewritten to 0-based OpenQASM indices.
+`extract_from_braket(device, layout=[0, 1, 2])` accepts standardized gate-model properties and provider payloads for Rigetti (including `Cepheus-1-108Q`, 108 qubits), IonQ, and IQM. IQM's 1-based node labels are rewritten to 0-based OpenQASM indices.
 
 ## Google Cirq
 

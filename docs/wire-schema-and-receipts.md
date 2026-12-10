@@ -60,7 +60,9 @@ Qubit keys are the logical OpenQASM indices after layout remap.
 | Queue | POST | `/api/v1/client/tasks/commit` |
 | Status | GET | `/v1/tasks/{task_id}` |
 
-The init body carries `target_observable` and an optional `hardware_backend`. The uploaded object is the job JSON above. Presigned query strings are credentials and must not be stored in a repository. The API bearer is sent only to the API origin, never to the presigned storage host.
+The init body carries `target_observable` and an optional `hardware_backend` (for example `"ibm_fez"`). The uploaded object is the job JSON above. Presigned query strings are credentials and must not be stored in a repository. The API bearer is sent only to the API origin, never to the presigned storage host.
+
+API traffic uses TLS 1.2 or newer. Stored API keys are HMAC/SHA-256 hashes. The sealed receipt reports `engine_version: "0.2.0"` on Production Engine `v0.2.0`. Payload bytes are ephemeral and isolated per tenant.
 
 ## Raw HTTP JSON receipt
 

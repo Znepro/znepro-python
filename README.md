@@ -10,6 +10,8 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 
 **Primary contract:** one hardware execution (OpenQASM + bitstring histogram + target observable, optional calibration) → one R2 ticket. Callers do **not** fold circuits or submit multi-scale sweeps; the service performs single-run mitigation server-side. Pre-measured multi-scale sample arrays remain available only as an optional offline / benchmark helper.
 
+**Production Engine `v0.2.0`** is single-execution ($\lambda = 1$) post-processing middleware. It applies calibrated channel recovery and Heisenberg operator-walk post-processing to that one recorded histogram: zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. A completed receipt carries `engine_version: "0.2.0"`. The same `pip install znepro` client and the `ZNEPRO_API_KEY` environment variable accept both a direct console key and an AWS Marketplace key.
+
 ---
 
 ## Key Capabilities
@@ -17,20 +19,34 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 - **R2 Ticket Workflow:** `POST /api/v1/client/tasks/init` → PUT the job JSON to the returned presigned URL → `POST /api/v1/client/tasks/commit` → poll the result object (or `GET /v1/tasks/{task_id}`). The API bearer is not attached to the presigned storage request.
 - **Single-Run Primary Jobs:** Build one-shot bitstring histograms (`shots`) with optional `hardware_calibration`. Multi-scale `hardware_scales` payloads are optional for offline harnesses only.
 - **Wire histogram (`q0_left`):** `bitstring[0]` is `q[0]`, `bitstring[i]` is `q[i]`, and Pauli index `i` in `"ZII"` is `q[i]`. `bit_order="braket"` keeps keys unchanged. `bit_order="qiskit"` reverses each `get_counts()` key onto that order.
-- **Five Built-in Quantum Hardware Adapters:** IBM Quantum (`Qiskit`), AWS Braket (Rigetti / IonQ / IQM), Google Quantum AI (`Cirq`), Quantinuum & TKET (`pytket`), and Neutral-Atom QPUs (QuEra / Pasqal / Atom Computing).
+- **Production Engine `v0.2.0` calibration cards** for five adapter families. The server attaches the card; the client does not run a second circuit.
+  - **AWS Braket:** Rigetti (including `Cepheus-1-108Q`, 108 qubits), IonQ, and IQM
+  - **IBM / Qiskit:** including `ibm_fez` (IBM Heron r2, 156 qubits)
+  - **Google Cirq**
+  - **Quantinuum / TKET**
+  - **Neutral-atom QPUs:** QuEra, Pasqal, and Atom Computing
+- **Observable scale:** joint and multi-term Pauli observables up to **4,096 qubits** (indices `0-4095`).
 - **Automatic Transpile Layout Remapping:** Projects full-chip calibration tables onto the physical-to-logical qubit subset used by a transpiled OpenQASM circuit.
 - **Strict Numerical Sanitization:** Scrubs `NaN`, `Inf`, and non-physical values inside Rust, imputes missing device defaults from calibrated medians, and guarantees deterministic `BTreeMap` JSON serialization.
 - **Zero Runtime Bloat:** Neither the Python wheel nor the Rust crate requires vendor quantum SDKs unless you pass live vendor objects at runtime.
 
 ---
 
-## Accounts
+## Getting an API Key
 
-Sign in at https://znepro.com/login with a passwordless email one-time code, or with Google or GitHub. Create an API key at https://znepro.com/dashboard after signing in.
+Both channels issue a `znepro_live_...` key. Pass it as `ZNEPRO_API_KEY`. The SDK call is the same either way. The ticket API default remains `https://api.znepro.com`.
 
-A card-verified account starts with 25,000 effective measurement shots (EMS). A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10. EMS is an accounting quantity, `G * S + M * 100`, where `S` is the submitted shot count, `G` is the number of qubit-wise commuting groups, and `M` is the number of Pauli terms. The minimum accepted `S` in that meter is 2,000. The meter does not add a circuit execution.
+### Option A — Direct web console
 
-The ticket API default remains `https://api.znepro.com`.
+Sign up at [https://www.znepro.com](https://www.znepro.com). A passwordless email one-time code, Google, or GitHub opens the console, and the dashboard generates a `znepro_live_...` key immediately. A card-verified account starts with 25,000 effective measurement shots (EMS). A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10.
+
+### Option B — AWS Marketplace
+
+Subscribe to [ZNEPro Quantum Error Mitigation Platform](https://aws.amazon.com/marketplace/pp/prodview-57wqi7fpn22oy). Registration includes **25,000 free EMS**. After subscribe, complete the one-time redirect to [https://www.znepro.com/aws-marketplace](https://www.znepro.com/aws-marketplace) and bind a work email with a one-time code.
+
+Returning subscribers sign in at [https://www.znepro.com/aws/login](https://www.znepro.com/aws/login) with the work email, the last 6 digits of the 12-digit AWS account ID, and an email one-time code. That session opens the **1x Mitigation Workbench** and the `znepro_live_...` key manager.
+
+AWS metered overage uses the unit `kilo_effective_shots`: **1 unit = 1,000 overage EMS**. A remainder under 1,000 EMS carries forward automatically. EMS is `G * S + M * 100`, where `S` is the submitted shot count, `G` is the number of qubit-wise commuting groups, and `M` is the number of Pauli terms. The minimum accepted `S` is 2,000. The meter does not add a circuit execution. Direct console accounts use the same EMS definition.
 
 ## Installation
 
@@ -74,16 +90,20 @@ Add the crate path (or the published package) to your `Cargo.toml`. Dependencies
 ### 1. Uncalibrated single hardware run (primary)
 
 ```python
+import os
 from znepro import ZNEProClient
 
-client = ZNEProClient(api_key="znepro_live_...")  # base_url defaults to https://api.znepro.com
+# Direct and AWS Marketplace keys both use this variable. A key looks like znepro_live_...
+client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])  # base_url defaults to https://api.znepro.com
 
 # One device execution → one ticket. No circuit folding on the client.
+# These literal counts are already q0_left. Pass bit_order="qiskit" for get_counts() keys.
 result = client.submit_job(
     qasm="OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[1];\nh q[0];\n",
     counts={"0": 2100, "1": 1900},
     shots=4000,
     observable="Z",
+    hardware_backend="ibm_fez",
     calibration=None,  # omits hardware_calibration from JSON
 )
 print(result.mitigated_expectation)
@@ -99,7 +119,7 @@ payload = client.build_job_json(
     observable="Z",
     calibration=None,
 )
-result = client.submit_and_wait(payload, observable="Z")
+result = client.submit_and_wait(payload, observable="Z", hardware_backend="ibm_fez")
 ```
 
 ### 2. Calibrated single-histogram mitigation
@@ -116,6 +136,7 @@ result = client.submit_job(
     shots=4000,
     observable="ZZ",
     observables=["ZZ", "XX"],  # optional joint clique labels
+    hardware_backend="ibm_fez",
     calibration=calibration,
 )
 print(result.mitigated_expectation, result.raw_expectation)
@@ -197,7 +218,13 @@ isa_circuit = pm.run(circuit)
 isa_observable = observable.apply_layout(isa_circuit.layout)
 qasm = qiskit.qasm2.dumps(isa_circuit)
 prepared = znepro.prepare_isa_qasm(qasm, observable=isa_observable)
-result = client.submit_job(prepared.qasm, counts, observable=prepared.observable, bit_order="qiskit")
+result = client.submit_job(
+    prepared.qasm,
+    counts,
+    observable=prepared.observable,
+    hardware_backend="ibm_fez",
+    bit_order="qiskit",
+)
 ```
 
 `prepare_isa_qasm(isa_circuit, observable=observable, layout=isa_circuit.layout)` accepts the logical `SparsePauliOp` plus the transpiler layout and produces the same compacted observable. `submit_job` and `mitigate` run this compaction on their own, so a raw `qreg q[156]` payload is still billed and solved on the active wires. The same helper accepts Eagle `qreg q[127]` (`ecr`), Rigetti `qreg q[108]`, and wider registers such as `qreg q[256]`. Native `ecr`, `cz`, `cx`, `sx`, `rz`, `x`, and `id` stay in the compacted program. `measure q[p] -> c[m]` keeps the classical bit `c[m]`.
@@ -221,7 +248,7 @@ wallet.ems_balance
 
 `wallet()` calls `GET /v1/direct/wallet`.
 
-Calibration cards stay the public formats for IBM Quantum, Rigetti (`Cepheus-1-108Q`, `Aspen-M-3`), trapped ions, and gate-model neutral atoms. See the hardware-adapter guide.
+Engine `v0.2.0` calibration cards stay the public formats for IBM Quantum (including `ibm_fez`), Rigetti (`Cepheus-1-108Q`, `Aspen-M-3`), IonQ, IQM, Google Cirq, Quantinuum / TKET, and gate-model neutral atoms (QuEra, Pasqal, Atom Computing). See the hardware-adapter guide.
 
 ## Rust Quickstart
 
@@ -273,12 +300,24 @@ let multi = ZneproJobRequest::multi_scale(
 
 ---
 
+## Zero-trust transport
+
+Traffic to the API uses TLS 1.2 or newer. API keys are stored as HMAC/SHA-256 hashes. The job object travels on a presigned URL, and the API key is not attached to that storage request. The service returns a cryptographically sealed receipt with `engine_version: "0.2.0"`. Payload bytes are ephemeral and isolated per tenant.
+
 ## Documentation
 
 - [Quickstart](https://github.com/Znepro/znepro-python/blob/main/docs/quickstart.md) — one hardware run, one R2 ticket, Python and Rust
 - [Hardware adapters](https://github.com/Znepro/znepro-python/blob/main/docs/hardware-adapters.md) — IBM Qiskit, AWS Braket, Cirq, TKET, neutral atom
 - [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
-- [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies, including the engine 0.1.8 replay (25-case zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3)
+- [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies. The archived engine 0.1.8 replay of 25 IBM Fez cases has zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3. The archived engine `v0.1.4` 100-qubit `ibm_fez` utility baseline reports about a 79% MAE reduction from one noisy histogram ([10.5281/zenodo.23986616](https://doi.org/10.5281/zenodo.23986616)). Production is Engine `v0.2.0`.
+
+## Official links
+
+- Documentation: https://www.znepro.com/docs
+- AWS Marketplace listing: https://aws.amazon.com/marketplace/pp/prodview-57wqi7fpn22oy
+- AWS subscriber sign-in: https://www.znepro.com/aws/login
+- Support: https://www.znepro.com/support
+- Benchmark archive: https://doi.org/10.5281/zenodo.23986616
 
 ## Video guide
 
