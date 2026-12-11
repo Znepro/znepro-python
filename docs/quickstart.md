@@ -2,7 +2,7 @@
 
 Video: [Install and first run](https://www.youtube.com/watch?v=SOEr-U80EJ4)
 
-One hardware execution becomes one R2 ticket. Production Engine `v0.2.0` is single-execution ($\lambda = 1$) post-processing: calibrated channel recovery and Heisenberg operator-walk post-processing on that histogram, with zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. The client sends OpenQASM, the measured bitstring histogram, the target observable, and an optional calibration card.
+One hardware execution becomes one R2 ticket. Production Engine `v0.2.0` is single-execution ($\lambda = 1$) post-processing: calibrated single-run channel recovery on that histogram, with zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. The client sends OpenQASM, the measured bitstring histogram, the target observable, and an optional calibration card.
 
 A direct console key and an AWS Marketplace key are both `znepro_live_...` values in `ZNEPRO_API_KEY`. The SDK call does not change.
 

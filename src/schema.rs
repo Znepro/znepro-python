@@ -212,7 +212,11 @@ impl HardwareCalibration {
             self.default_gate_time_1q_ns = sanitize_positive(median_f64(vals));
         }
         if self.default_gate_time_2q_ns.is_none() {
-            let vals: Vec<f64> = self.edges.iter().filter_map(|e| e.gate_time_2q_ns).collect();
+            let vals: Vec<f64> = self
+                .edges
+                .iter()
+                .filter_map(|e| e.gate_time_2q_ns)
+                .collect();
             self.default_gate_time_2q_ns = sanitize_positive(median_f64(vals));
         }
     }

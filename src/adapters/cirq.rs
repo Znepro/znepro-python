@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::adapters::apply_layout;
 use crate::layout::QubitLayout;
 use crate::schema::{
-    sanitize_error, sanitize_positive, sanitize_readout, EdgeCalibration, HardwareCalibration,
-    QubitCalibration, ClientError,
+    sanitize_error, sanitize_positive, sanitize_readout, ClientError, EdgeCalibration,
+    HardwareCalibration, QubitCalibration,
 };
 
 fn parse_qubit_key(key: &str) -> Option<String> {
@@ -170,7 +170,10 @@ pub fn extract_from_cirq_json_with_order(
                 let Some((q0, q1)) = parse_pair_key(key, &order) else {
                     continue;
                 };
-                let err = val.as_f64().and_then(|v| sanitize_error(Some(v))).unwrap_or(0.0);
+                let err = val
+                    .as_f64()
+                    .and_then(|v| sanitize_error(Some(v)))
+                    .unwrap_or(0.0);
                 edges.push(EdgeCalibration {
                     q0,
                     q1,

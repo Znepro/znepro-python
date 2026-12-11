@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- `sanitize_dynamic_qasm` drops `if (<creg> == <int>)` prefixes and `reset` lines before a ticket is sealed, and keeps the conditioned gate. `rz(0.45*pi)` is unchanged. `prepare_isa_qasm` / `submit_job` apply it to OpenQASM strings.
+- `estimate_ems(shots, n_observables)` matches a sealed histogram ticket: `max(shots, 2000) + 100`. Ten commuting observables on one ticket bill 8,100 EMS at 8,000 shots. Each extra measurement basis is `n_tickets`.
+- `extract_counts_from_selene`, `extract_calibration_from_selene`, and `mitigate_selene_run(..., dry_run=False)` read duck-typed `shot.entries` and a depolarizing error model. `znepro.qec` post-selects Steane `[[7,1,3]]` data syndromes.
+- Optional extra `guppy` installs `guppylang>=1.3.0` and `selene-sim>=0.3.8`. Core dependencies are unchanged.
+- Engine 0.2.0 validation on one 12-qubit TFIM observable: mean absolute error 0.102 at one scale, against 0.144 for three-scale linear folding, 0.607 for three-scale exponential folding, and 0.198 raw. Three-scale folding used 8.45 times the H-series HQC of the one-scale ticket. A 14-qubit Steane depth-5 post-selected value moved from 0.2785 to 0.3989 (ideal 0.4913, 56.55%). A 15-term H2 energy error moved from 38.56 mHa to 27.50 mHa.
+
 ## 1.1.2
 
 - The optional `qiskit` extra and the `dev` extra require `qiskit>=2.0,<3`. Qiskit 1 is outside the supported range.

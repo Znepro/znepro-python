@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crate::adapters::apply_layout;
 use crate::layout::QubitLayout;
 use crate::schema::{
-    sanitize_error, sanitize_positive, sanitize_readout, EdgeCalibration, HardwareCalibration,
-    QubitCalibration, ClientError,
+    sanitize_error, sanitize_positive, sanitize_readout, ClientError, EdgeCalibration,
+    HardwareCalibration, QubitCalibration,
 };
 
 /// Strongly-typed builder for neutral-atom device telemetry.
@@ -47,7 +47,9 @@ pub fn build_neutral_atom_calibration(
     layout: Option<&QubitLayout>,
 ) -> Result<HardwareCalibration, ClientError> {
     if config.num_qubits == 0 {
-        return Err(ClientError::msg("neutral-atom config requires num_qubits > 0"));
+        return Err(ClientError::msg(
+            "neutral-atom config requires num_qubits > 0",
+        ));
     }
     let err_1q = sanitize_error(Some((1.0 - config.single_qubit_fidelity).max(0.0)));
     let err_2q = sanitize_error(Some((1.0 - config.cz_fidelity).max(0.0))).unwrap_or(0.0);

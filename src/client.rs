@@ -33,7 +33,10 @@ pub struct HardwareScalePoint {
 
 impl HardwareScalePoint {
     pub fn new(lambda: f64, expectation: f64) -> Self {
-        Self { lambda, expectation }
+        Self {
+            lambda,
+            expectation,
+        }
     }
 }
 
@@ -151,7 +154,11 @@ impl ZneproJobRequest {
             qasm: qasm.into(),
             shots: shots_map,
             backend_name: None,
-            hardware_scales: if scales.len() >= 2 { Some(scales) } else { None },
+            hardware_scales: if scales.len() >= 2 {
+                Some(scales)
+            } else {
+                None
+            },
             observable_unit: None,
             clip_box: None,
             clique_observables: None,
@@ -320,13 +327,19 @@ mod receipt_tests {
             Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         );
         assert_eq!(
-            parsed.extra.get("server_version").and_then(|value| value.as_str()),
+            parsed
+                .extra
+                .get("server_version")
+                .and_then(|value| value.as_str()),
             Some("1.0.0")
         );
         let back = serde_json::to_value(&parsed).expect("serialize");
         assert_eq!(back["server_calibration_used"], true);
         assert_eq!(back["calibration_applied"], false);
-        assert_eq!(back["calibration_sha256"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        assert_eq!(
+            back["calibration_sha256"],
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        );
         assert_eq!(back["server_version"], "1.0.0");
         assert_eq!(parsed.engine_version.as_deref(), Some("0.2.0"));
         assert_eq!(back["engine_version"], "0.2.0");

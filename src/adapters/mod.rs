@@ -15,7 +15,7 @@ pub use qiskit::extract_from_qiskit_json;
 use serde_json::Value;
 
 use crate::layout::QubitLayout;
-use crate::schema::{HardwareCalibration, ClientError};
+use crate::schema::{ClientError, HardwareCalibration};
 
 /// Convert a duration with an optional unit label into microseconds.
 pub(crate) fn to_us(value: f64, unit: Option<&str>) -> Option<f64> {
@@ -24,7 +24,7 @@ pub(crate) fn to_us(value: f64, unit: Option<&str>) -> Option<f64> {
     }
     let scale = match unit.map(|u| u.trim().to_ascii_lowercase()).as_deref() {
         None | Some("") | Some("us") | Some("µs") | Some("μs") => 1.0,
-        Some("s") => 1.0e6,
+        Some("s") | Some("sec") => 1.0e6,
         Some("ms") => 1.0e3,
         Some("ns") => 1.0e-3,
         _ => 1.0,
@@ -44,7 +44,7 @@ pub(crate) fn to_ns(value: f64, unit: Option<&str>) -> Option<f64> {
     }
     let scale = match unit.map(|u| u.trim().to_ascii_lowercase()).as_deref() {
         None | Some("") | Some("ns") => 1.0,
-        Some("s") => 1.0e9,
+        Some("s") | Some("sec") => 1.0e9,
         Some("ms") => 1.0e6,
         Some("us") | Some("µs") | Some("μs") => 1.0e3,
         _ => 1.0,

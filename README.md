@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.1.2
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.2.0
 
 [![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
 [![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
@@ -10,7 +10,7 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 
 **Primary contract:** one hardware execution (OpenQASM + bitstring histogram + target observable, optional calibration) → one R2 ticket. Callers do **not** fold circuits or submit multi-scale sweeps; the service performs single-run mitigation server-side. Pre-measured multi-scale sample arrays remain available only as an optional offline / benchmark helper.
 
-**Production Engine `v0.2.0`** is single-execution ($\lambda = 1$) post-processing middleware. It applies calibrated channel recovery and Heisenberg operator-walk post-processing to that one recorded histogram: zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. A completed receipt carries `engine_version: "0.2.0"`. The same `pip install znepro` client and the `ZNEPRO_API_KEY` environment variable accept both a direct console key and an AWS Marketplace key.
+**Production Engine `v0.2.0`** is single-execution ($\lambda = 1$) post-processing middleware. It applies calibrated single-run channel recovery post-processing to that one recorded histogram: zero extra circuits, zero noise-stretching runs, and zero ancilla qubits. A completed receipt carries `engine_version: "0.2.0"`. The same `pip install znepro` client and the `ZNEPRO_API_KEY` environment variable accept both a direct console key and an AWS Marketplace key.
 
 ---
 
@@ -63,6 +63,16 @@ pip install "znepro[qiskit]"
 pip install "znepro[braket]"
 pip install "znepro[cirq]"
 pip install "znepro[pytket]"
+pip install "znepro[guppy]"
+```
+
+`znepro[guppy]` installs `guppylang` and `selene-sim`. The Selene helpers also run without that extra: shot records are read from `shot.entries`.
+
+```python
+from znepro import estimate_ems, sanitize_dynamic_qasm
+
+estimate_ems(8000, 10)  # 8100; commuting labels share one ticket fee
+sanitize_dynamic_qasm("if(m[0]==1) cx q[0],q[1];")
 ```
 
 ### Rust

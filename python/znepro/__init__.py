@@ -27,7 +27,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.1.2"
+__version__ = "1.2.0"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -421,7 +421,9 @@ def prepare_isa_qasm(
 
 def _circuit_to_qasm(source: Any) -> str:
     if isinstance(source, str):
-        return source
+        from znepro.selene import sanitize_dynamic_qasm
+
+        return sanitize_dynamic_qasm(source)
     try:
         import qiskit.qasm2 as qasm2
     except ImportError:
@@ -1420,6 +1422,14 @@ class ZNEProClient:
         )
 
 
+from znepro.selene import (  # noqa: E402
+    estimate_ems,
+    extract_calibration_from_selene,
+    extract_counts_from_selene,
+    mitigate_selene_run,
+    sanitize_dynamic_qasm,
+)
+
 __all__ = [
     "DEFAULT_BASE_URL",
     "USER_AGENT",
@@ -1445,6 +1455,11 @@ __all__ = [
     "extract_from_cirq",
     "extract_from_pytket",
     "extract_from_qiskit",
+    "estimate_ems",
+    "extract_calibration_from_selene",
+    "extract_counts_from_selene",
+    "mitigate_selene_run",
+    "sanitize_dynamic_qasm",
     "open_envelope",
     "seal_envelope",
     "__version__",

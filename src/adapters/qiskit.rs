@@ -7,11 +7,13 @@ use serde_json::Value;
 use crate::adapters::{apply_layout, to_ns, to_us};
 use crate::layout::QubitLayout;
 use crate::schema::{
-    sanitize_error, sanitize_positive, sanitize_readout, EdgeCalibration, HardwareCalibration,
-    QubitCalibration, ClientError,
+    sanitize_error, sanitize_positive, sanitize_readout, ClientError, EdgeCalibration,
+    HardwareCalibration, QubitCalibration,
 };
 
-const SKIP_GATES: &[&str] = &["rz", "p", "u1", "measure", "reset", "delay", "barrier", "id"];
+const SKIP_GATES: &[&str] = &[
+    "rz", "p", "u1", "measure", "reset", "delay", "barrier", "id",
+];
 const GATES_1Q: &[&str] = &["sx", "x", "rx", "r", "u", "ry", "h"];
 const GATES_2Q: &[&str] = &["cz", "ecr", "cx", "iswap", "rzz"];
 
@@ -33,6 +35,58 @@ fn is_2q(name: &str) -> bool {
 
 fn upsert_qubit(map: &mut BTreeMap<u32, QubitCalibration>, q: u32) -> &mut QubitCalibration {
     map.entry(q).or_default()
+}
+
+fn nonempty_unit(unit: Option<&str>) -> Option<&str> {
+    unit.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// Gate duration in nanoseconds.
+///
+/// An explicit unit is authoritative: `s`/`sec` ×1e9, `ms` ×1e6, `us`/`µs`/`μs`
+/// ×1e3, and `ns` ×1. A missing or empty unit on a bare float uses a magnitude
+/// check. Physical gates are at least 1 ns, so `0 < value < 1e-3` is seconds
+/// (`250e-9` s → 250 ns). A bare value of at least `1e-3` is already
+/// nanoseconds, which keeps a Target duration that was stored in seconds
+/// (`35e-9`) and a duration already counted in nanoseconds (`250`) from being
+/// scaled twice.
+fn gate_duration_ns(value: f64, unit: Option<&str>) -> Option<f64> {
+    if let Some(unit) = nonempty_unit(unit) {
+        let normalized = if unit.eq_ignore_ascii_case("sec") {
+            "s"
+        } else {
+            unit
+        };
+        return to_ns(value, Some(normalized));
+    }
+    if value > 0.0 && value < 1.0e-3 {
+        return to_ns(value, Some("s"));
+    }
+    to_ns(value, Some("ns"))
+}
+
+fn duration_node_ns(node: &Value, fallback_unit: Option<&str>) -> Option<f64> {
+    let (value, unit) = crate::adapters::parse_valued(node)?;
+    gate_duration_ns(value, nonempty_unit(unit).or(nonempty_unit(fallback_unit)))
+}
+
+/// Coherence time in microseconds.
+///
+/// BackendProperties passes the parameter unit through. A V2 `qubit_properties`
+/// bare float is seconds, matching `Target` / `QubitProperties`. An object
+/// `{"value", "unit"}` or a sibling `t1_unit` / `t2_unit` uses that unit instead,
+/// so a microsecond or nanosecond dictionary is not scaled as seconds again.
+fn coherence_us(row: &Value, key: &str) -> Option<f64> {
+    let node = row.get(key)?;
+    let (value, unit) = crate::adapters::parse_valued(node)?;
+    let sibling = row
+        .get(format!("{key}_unit"))
+        .and_then(|item| item.as_str());
+    let unit = nonempty_unit(unit).or(nonempty_unit(sibling));
+    if unit.is_some() {
+        return to_us(value, unit);
+    }
+    to_us(value, Some("s"))
 }
 
 fn parse_named_param<'a>(entries: &'a [Value], names: &[&str]) -> Option<(f64, Option<&'a str>)> {
@@ -96,12 +150,11 @@ pub fn extract_from_qiskit_json(
         for (idx, row) in props.iter().enumerate() {
             let q = idx as u32;
             let slot = upsert_qubit(&mut qubits, q);
-            if let Some(t1) = row.get("t1").and_then(|v| v.as_f64()) {
-                // BackendV2 Target typically stores seconds.
-                slot.t1_us = sanitize_positive(to_us(t1, Some("s")));
+            if let Some(t1) = coherence_us(row, "t1") {
+                slot.t1_us = sanitize_positive(Some(t1));
             }
-            if let Some(t2) = row.get("t2").and_then(|v| v.as_f64()) {
-                slot.t2_us = sanitize_positive(to_us(t2, Some("s")));
+            if let Some(t2) = coherence_us(row, "t2") {
+                slot.t2_us = sanitize_positive(Some(t2));
             }
             if let Some(v) = row.get("prob_meas1_prep0").and_then(|v| v.as_f64()) {
                 slot.prob_meas1_prep0 = sanitize_readout(Some(v));
@@ -146,7 +199,15 @@ pub fn extract_from_qiskit_json(
             let err = parse_named_param(&params, &["gate_error", "error"])
                 .and_then(|(v, _)| sanitize_error(Some(v)));
             let dur = parse_named_param(&params, &["gate_length", "length", "duration"])
-                .and_then(|(v, u)| to_ns(v, u.or(Some("ns"))));
+                .and_then(|(v, u)| gate_duration_ns(v, u))
+                .or_else(|| {
+                    obj.get("gate_length")
+                        .or_else(|| obj.get("duration"))
+                        .or_else(|| obj.get("length"))
+                        .and_then(|node| {
+                            duration_node_ns(node, obj.get("unit").and_then(|unit| unit.as_str()))
+                        })
+                });
 
             if is_1q(&name) && qubits_idx.len() == 1 {
                 let slot = upsert_qubit(&mut qubits, qubits_idx[0]);
@@ -196,10 +257,8 @@ pub fn extract_from_qiskit_json(
                 let dur = entry
                     .get("duration")
                     .or_else(|| entry.get("gate_length"))
-                    .and_then(|v| v.as_f64())
-                    .and_then(|v| {
-                        // Target durations are usually seconds.
-                        to_ns(v, Some("s"))
+                    .and_then(|node| {
+                        duration_node_ns(node, entry.get("unit").and_then(|unit| unit.as_str()))
                     });
                 if is_1q(&name) && qargs.len() == 1 {
                     let slot = upsert_qubit(&mut qubits, qargs[0]);

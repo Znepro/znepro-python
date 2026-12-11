@@ -105,7 +105,10 @@ pub fn compact_idle_qasm(source: &str) -> Result<CompactedQasm, QasmError> {
     active.sort_unstable();
     let already_dense = !active.is_empty()
         && active.len() as u32 == register.length
-        && active.iter().enumerate().all(|(index, qubit)| *qubit == index as u32);
+        && active
+            .iter()
+            .enumerate()
+            .all(|(index, qubit)| *qubit == index as u32);
     if active.is_empty() || already_dense {
         return Ok(CompactedQasm {
             qasm: canonical,

@@ -287,6 +287,156 @@ def test_cirq_tuple_keys_and_pytket_confusion_matrix():
     card = extract_from_pytket(_Info())
     body = json.loads(card.to_json())
     assert math.isclose(body["qubits"]["0"]["prob_meas1_prep0"], 0.01, rel_tol=0, abs_tol=1e-12)
+    assert math.isclose(body["edges"][0]["gate_time_2q_ns"], 250_000.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["default_gate_time_1q_ns"], 25_000.0, rel_tol=0, abs_tol=1e-6)
+
+
+def test_qiskit_gate_length_units_and_shorthand():
+    seconds = {
+        "gates": [
+            {
+                "gate": "cx",
+                "qubits": [0, 1],
+                "parameters": [
+                    {"name": "gate_error", "value": 0.01},
+                    {"name": "gate_length", "unit": "s", "value": 250e-9},
+                ],
+            }
+        ]
+    }
+    body = json.loads(extract_from_qiskit(seconds).to_json())
+    assert math.isclose(body["edges"][0]["gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-6)
+
+    shorthand = {
+        "gates": [
+            {
+                "gate": "cx",
+                "qubits": [0, 1],
+                "gate_length": 250e-9,
+                "parameters": [{"name": "gate_error", "value": 0.01}],
+            }
+        ]
+    }
+    body = json.loads(extract_from_qiskit(shorthand).to_json())
+    assert math.isclose(body["edges"][0]["gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-6)
+
+    nanos = {
+        "gates": [
+            {
+                "gate": "cx",
+                "qubits": [0, 1],
+                "parameters": [{"name": "gate_length", "unit": "ns", "value": 250.0}],
+            }
+        ]
+    }
+    body = json.loads(extract_from_qiskit(nanos).to_json())
+    assert math.isclose(body["edges"][0]["gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-6)
+
+    coherence = {
+        "qubits": [
+            [
+                {"name": "T1", "unit": "s", "value": 50e-6},
+                {"name": "T2", "unit": "s", "value": 40e-6},
+            ],
+            [
+                {"name": "T1", "unit": "ms", "value": 0.05},
+                {"name": "T2", "unit": "ms", "value": 0.04},
+            ],
+            [
+                {"name": "T1", "unit": "us", "value": 50.0},
+                {"name": "T2", "unit": "µs", "value": 40.0},
+            ],
+            [
+                {"name": "T1", "unit": "ns", "value": 50000.0},
+                {"name": "T2", "unit": "ns", "value": 40000.0},
+            ],
+        ]
+    }
+    body = json.loads(extract_from_qiskit(coherence).to_json())
+    for index in range(4):
+        row = body["qubits"][str(index)]
+        assert math.isclose(row["t1_us"], 50.0, rel_tol=0, abs_tol=1e-6)
+        assert math.isclose(row["t2_us"], 40.0, rel_tol=0, abs_tol=1e-6)
+
+    v2 = {
+        "qubit_properties": [
+            {"t1": {"value": 50e-6, "unit": "s"}, "t2": {"value": 40.0, "unit": "us"}},
+            {"t1": {"value": 50000.0, "unit": "ns"}, "t2": {"value": 0.04, "unit": "ms"}},
+        ],
+        "operations": {
+            "cx": [{"qubits": [0, 1], "error": 0.01, "duration": 250.0, "unit": "ns"}],
+            "sx": [{"qubits": [0], "error": 0.001, "duration": 35e-9}],
+        },
+    }
+    body = json.loads(extract_from_qiskit(v2).to_json())
+    assert math.isclose(body["qubits"]["0"]["t1_us"], 50.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["0"]["t2_us"], 40.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["1"]["t1_us"], 50.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["1"]["t2_us"], 40.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["edges"][0]["gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["0"]["gate_time_1q_ns"], 35.0, rel_tol=0, abs_tol=1e-4)
+
+
+def test_pytket_durations_coherence_and_hyphen_edges():
+    card = extract_from_pytket(
+        {
+            "nodes": ["n0", "n1", "n2"],
+            "averaged_edge_gate_errors": {"0-1": 0.02, "q1-q2": 0.03},
+            "misc": {
+                "gate_time_1q_ns": {"q0": 30.0, "1": 32.0, "2": 28.0},
+                "gate_time_2q_ns": {"0-1": 180.0, "q1-q2": 210.0},
+                "t1_us": {"0": 100.0, "q1": 110.0, "2": 120.0},
+                "t2_times": [40e-6, 45e-6, 50e-6],
+            },
+        }
+    )
+    body = json.loads(card.to_json())
+    edges = {(edge["q0"], edge["q1"]): edge["gate_time_2q_ns"] for edge in body["edges"]}
+    assert math.isclose(edges[(0, 1)], 180.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(edges[(1, 2)], 210.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["0"]["gate_time_1q_ns"], 30.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["0"]["t1_us"], 100.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(body["qubits"]["2"]["t2_us"], 50.0, rel_tol=0, abs_tol=1e-6)
+
+    generic = json.loads(
+        extract_from_pytket(
+            {
+                "nodes": ["q0", "q1"],
+                "averaged_edge_gate_errors": {"q0-q1": 0.02},
+                "misc": {
+                    "gate_time_1q_ns": 40.0,
+                    "gate_time_2q": 250e-9,
+                    "t1_us": 80.0,
+                    "t2_s": 70e-6,
+                },
+            }
+        ).to_json()
+    )
+    assert math.isclose(generic["edges"][0]["gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-4)
+    assert math.isclose(generic["qubits"]["0"]["gate_time_1q_ns"], 40.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(generic["qubits"]["0"]["t1_us"], 80.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(generic["qubits"]["0"]["t2_us"], 70.0, rel_tol=0, abs_tol=1e-4)
+    assert math.isclose(generic["default_gate_time_2q_ns"], 250.0, rel_tol=0, abs_tol=1e-4)
+
+    characterised = json.loads(
+        extract_from_pytket(
+            {
+                "n_nodes": 2,
+                "averaged_edge_gate_errors": {"0-1": 0.01},
+                "misc": {
+                    "gate_times": {"CX": 200e-9, "sx": 35e-9},
+                    "characterisation": {
+                        "t1_times": [50e-6, 60e-6],
+                        "t2_times": [40e-6, 45e-6],
+                    },
+                },
+            }
+        ).to_json()
+    )
+    assert math.isclose(characterised["edges"][0]["gate_time_2q_ns"], 200.0, rel_tol=0, abs_tol=1e-4)
+    assert math.isclose(characterised["qubits"]["0"]["gate_time_1q_ns"], 35.0, rel_tol=0, abs_tol=1e-4)
+    assert math.isclose(characterised["qubits"]["1"]["t1_us"], 60.0, rel_tol=0, abs_tol=1e-6)
+    assert math.isclose(characterised["qubits"]["0"]["t2_us"], 40.0, rel_tol=0, abs_tol=1e-6)
 
 
 def test_neutral_atom_and_auto_extract():
@@ -438,14 +588,14 @@ def test_submit_job_scopes_bearer_token_to_api_origin():
         if url.startswith("https://api.znepro.com/"):
             assert headers.get("authorization") == "Bearer test"
             assert headers.get("accept") == "application/json"
-            assert headers.get("user-agent") == "znepro-sdk/1.1.2"
+            assert headers.get("user-agent") == "znepro-sdk/1.2.0"
             assert "python-urllib" not in headers["user-agent"].lower()
             assert credential_names == ["authorization"]
         else:
             assert "cloudflarestorage.com" in url
             assert method in {"PUT", "GET"}
             assert credential_names == []
-            assert headers.get("user-agent") == "znepro-sdk/1.1.2"
+            assert headers.get("user-agent") == "znepro-sdk/1.2.0"
             assert "X-Amz-Signature" in url
     puts = [(headers, body) for method, url, headers, body in seen if method == "PUT"]
     assert len(puts) == 2
@@ -576,7 +726,7 @@ def test_openqasm3_braket_program_normalization():
             ).encode()
         if method == "PUT" and url == put_url:
             assert "authorization" not in lowered
-            assert lowered.get("user-agent") == "znepro-sdk/1.1.2"
+            assert lowered.get("user-agent") == "znepro-sdk/1.2.0"
             uploaded.append(json.loads(open_envelope(body, _TICKET_KEY))["qasm"])
             return 200, b""
         if method == "POST" and url.endswith("/api/v1/client/tasks/commit"):

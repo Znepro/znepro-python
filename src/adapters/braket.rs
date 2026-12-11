@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::adapters::{apply_layout, parse_valued, to_ns, to_us};
 use crate::layout::QubitLayout;
 use crate::schema::{
-    sanitize_error, sanitize_positive, symmetric_readout_pair, EdgeCalibration,
-    HardwareCalibration, QubitCalibration, ClientError,
+    sanitize_error, sanitize_positive, symmetric_readout_pair, ClientError, EdgeCalibration,
+    HardwareCalibration, QubitCalibration,
 };
 
 fn upsert(map: &mut BTreeMap<u32, QubitCalibration>, q: u32) -> &mut QubitCalibration {
@@ -30,7 +30,11 @@ fn fidelity_to_error(f: f64) -> Option<f64> {
     sanitize_error(Some((1.0 - f).max(0.0)))
 }
 
-fn extract_standardized(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>, edges: &mut Vec<EdgeCalibration>) {
+fn extract_standardized(
+    raw: &Value,
+    qubits: &mut BTreeMap<u32, QubitCalibration>,
+    edges: &mut Vec<EdgeCalibration>,
+) {
     let Some(std) = raw.get("standardized") else {
         return;
     };
@@ -117,7 +121,11 @@ fn extract_standardized(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration
     }
 }
 
-fn extract_ionq(raw: &Value, calib: &mut HardwareCalibration, qubits: &mut BTreeMap<u32, QubitCalibration>) {
+fn extract_ionq(
+    raw: &Value,
+    calib: &mut HardwareCalibration,
+    qubits: &mut BTreeMap<u32, QubitCalibration>,
+) {
     let Some(provider) = raw.get("provider") else {
         return;
     };
@@ -178,8 +186,15 @@ fn extract_ionq(raw: &Value, calib: &mut HardwareCalibration, qubits: &mut BTree
     }
 }
 
-fn extract_iqm(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>, edges: &mut Vec<EdgeCalibration>) {
-    let Some(one) = raw.pointer("/provider/properties/one_qubit").and_then(|v| v.as_object()) else {
+fn extract_iqm(
+    raw: &Value,
+    qubits: &mut BTreeMap<u32, QubitCalibration>,
+    edges: &mut Vec<EdgeCalibration>,
+) {
+    let Some(one) = raw
+        .pointer("/provider/properties/one_qubit")
+        .and_then(|v| v.as_object())
+    else {
         return;
     };
     // IQM often uses 1-based keys "1".."N".
@@ -189,7 +204,11 @@ fn extract_iqm(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>, edges:
         let Ok(raw_q) = key.parse::<u32>() else {
             continue;
         };
-        let q = if one_based { raw_q.saturating_sub(1) } else { raw_q };
+        let q = if one_based {
+            raw_q.saturating_sub(1)
+        } else {
+            raw_q
+        };
         let slot = upsert(qubits, q);
         if let Some(f) = node
             .get("f_1Q_simultaneous_RB")
@@ -213,7 +232,10 @@ fn extract_iqm(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>, edges:
             slot.t2_us = sanitize_positive(to_us(t2, Some("s")));
         }
     }
-    if let Some(two) = raw.pointer("/provider/properties/two_qubit").and_then(|v| v.as_object()) {
+    if let Some(two) = raw
+        .pointer("/provider/properties/two_qubit")
+        .and_then(|v| v.as_object())
+    {
         for (key, node) in two {
             let Some((a, b)) = parse_edge_key(key) else {
                 continue;
@@ -240,7 +262,10 @@ fn extract_iqm(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>, edges:
 }
 
 fn extract_rigetti(raw: &Value, qubits: &mut BTreeMap<u32, QubitCalibration>) {
-    let Some(one) = raw.pointer("/provider/specs/1Q").and_then(|v| v.as_object()) else {
+    let Some(one) = raw
+        .pointer("/provider/specs/1Q")
+        .and_then(|v| v.as_object())
+    else {
         return;
     };
     for (key, node) in one {

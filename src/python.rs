@@ -64,7 +64,8 @@ impl PyHardwareCalibration {
     fn to_json(&self, pretty: bool) -> PyResult<String> {
         let value = self.inner.to_json_value();
         if pretty {
-            serde_json::to_string_pretty(&value).map_err(|err| PyValueError::new_err(err.to_string()))
+            serde_json::to_string_pretty(&value)
+                .map_err(|err| PyValueError::new_err(err.to_string()))
         } else {
             serde_json::to_string(&value).map_err(|err| PyValueError::new_err(err.to_string()))
         }
@@ -346,14 +347,16 @@ fn py_canonicalize_qasm(qasm: &str) -> PyResult<String> {
 #[pyfunction]
 #[pyo3(name = "compact_idle_qasm")]
 fn py_compact_idle_qasm(qasm: &str) -> PyResult<(String, Vec<u32>)> {
-    let compacted = compact_idle_qasm(qasm).map_err(|err| PyValueError::new_err(err.to_string()))?;
+    let compacted =
+        compact_idle_qasm(qasm).map_err(|err| PyValueError::new_err(err.to_string()))?;
     Ok((compacted.qasm, compacted.physical_qubits))
 }
 
 #[pyfunction]
 #[pyo3(name = "qasm_gates")]
 fn py_qasm_gates(qasm: &str) -> PyResult<Vec<(String, Vec<u32>, Vec<f64>)>> {
-    let gates = crate::qasm::qasm_gates(qasm).map_err(|err| PyValueError::new_err(err.to_string()))?;
+    let gates =
+        crate::qasm::qasm_gates(qasm).map_err(|err| PyValueError::new_err(err.to_string()))?;
     Ok(gates
         .into_iter()
         .map(|gate| {
@@ -400,10 +403,9 @@ mod tests {
     fn calibrated_single_run_job_json_embeds_sanitized_card() {
         pyo3::prepare_freethreaded_python();
         Python::with_gil(|_py| {
-            let card = py_build_neutral_atom(
-                2, 0.995, 0.9992, 4.0, 15.0, 400.0, 1000.0, 0.008, 0.004,
-            )
-            .expect("card");
+            let card =
+                py_build_neutral_atom(2, 0.995, 0.9992, 4.0, 15.0, 400.0, 1000.0, 0.008, 0.004)
+                    .expect("card");
             assert_eq!(card.qubit_count(), 2);
             let mut counts = BTreeMap::new();
             counts.insert("00".to_owned(), 3500);

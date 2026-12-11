@@ -214,6 +214,162 @@ fn test_pytket_confusion_matrix_and_qccd_defaults() {
     assert!((calib.qubits[&0].t1_us.unwrap() - 2.0e6).abs() < 1.0);
     assert!((calib.default_gate_time_1q_ns.unwrap() - 25_000.0).abs() < 1e-12);
     assert!((calib.default_gate_time_2q_ns.unwrap() - 250_000.0).abs() < 1e-12);
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250_000.0).abs() < 1e-12);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 25_000.0).abs() < 1e-12);
+}
+
+#[test]
+fn test_qiskit_gate_length_and_coherence_units() {
+    let seconds = json!({
+        "gates": [{
+            "gate": "cx",
+            "qubits": [0, 1],
+            "parameters": [
+                {"name": "gate_error", "value": 0.01},
+                {"name": "gate_length", "unit": "s", "value": 250e-9}
+            ]
+        }, {
+            "gate": "sx",
+            "qubits": [0],
+            "parameters": [
+                {"name": "gate_length", "unit": "sec", "value": 35e-9}
+            ]
+        }]
+    });
+    let calib = extract_from_qiskit_json(&seconds, None).expect("seconds");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 35.0).abs() < 1e-6);
+
+    let shorthand = json!({
+        "gates": [{
+            "gate": "cx",
+            "qubits": [0, 1],
+            "gate_length": 250e-9,
+            "parameters": [{"name": "gate_error", "value": 0.01}]
+        }]
+    });
+    let calib = extract_from_qiskit_json(&shorthand, None).expect("shorthand");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-6);
+
+    let nanos = json!({
+        "gates": [{
+            "gate": "cx",
+            "qubits": [0, 1],
+            "parameters": [{"name": "gate_length", "unit": "ns", "value": 250.0}]
+        }, {
+            "gate": "sx",
+            "qubits": [0],
+            "parameters": [{"name": "gate_length", "unit": "us", "value": 0.035}]
+        }]
+    });
+    let calib = extract_from_qiskit_json(&nanos, None).expect("nanos");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 35.0).abs() < 1e-6);
+
+    let bare_ns = json!({
+        "operations": {
+            "cx": [{"qubits": [0, 1], "error": 0.01, "duration": 250.0, "unit": "ns"}],
+            "sx": [{"qubits": [0], "error": 0.001, "duration": 35.0}]
+        }
+    });
+    let calib = extract_from_qiskit_json(&bare_ns, None).expect("bare ns");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 35.0).abs() < 1e-6);
+
+    let coherence = json!({
+        "qubits": [
+            [{"name": "T1", "unit": "s", "value": 50e-6}, {"name": "T2", "unit": "s", "value": 40e-6}],
+            [{"name": "T1", "unit": "ms", "value": 0.05}, {"name": "T2", "unit": "ms", "value": 0.04}],
+            [{"name": "T1", "unit": "us", "value": 50.0}, {"name": "T2", "unit": "µs", "value": 40.0}],
+            [{"name": "T1", "unit": "ns", "value": 50000.0}, {"name": "T2", "unit": "ns", "value": 40000.0}]
+        ]
+    });
+    let calib = extract_from_qiskit_json(&coherence, None).expect("coherence");
+    for q in 0..4 {
+        assert!((calib.qubits[&q].t1_us.unwrap() - 50.0).abs() < 1e-6);
+        assert!((calib.qubits[&q].t2_us.unwrap() - 40.0).abs() < 1e-6);
+    }
+
+    let v2 = json!({
+        "qubit_properties": [
+            {"t1": {"value": 50e-6, "unit": "s"}, "t2": {"value": 40.0, "unit": "us"}},
+            {"t1": {"value": 0.05, "unit": "ms"}, "t2": {"value": 40000.0, "unit": "ns"}},
+            {"t1": 55e-6, "t2": {"value": 42.0, "unit": "us"}}
+        ]
+    });
+    let calib = extract_from_qiskit_json(&v2, None).expect("v2");
+    assert!((calib.qubits[&0].t1_us.unwrap() - 50.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].t2_us.unwrap() - 40.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].t1_us.unwrap() - 50.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].t2_us.unwrap() - 40.0).abs() < 1e-6);
+    assert!((calib.qubits[&2].t1_us.unwrap() - 55.0).abs() < 1e-6);
+    assert!((calib.qubits[&2].t2_us.unwrap() - 42.0).abs() < 1e-6);
+}
+
+#[test]
+fn test_pytket_durations_coherence_and_hyphen_edges() {
+    let raw = json!({
+        "nodes": ["n0", "n1", "n2"],
+        "averaged_node_gate_errors": {"0": 0.001, "1": 0.002, "2": 0.003},
+        "averaged_edge_gate_errors": {"0-1": 0.02, "q1-q2": 0.03},
+        "misc": {
+            "gate_time_1q_ns": {"q0": 30.0, "1": 32.0, "2": 28.0},
+            "gate_time_2q_ns": {"0-1": 180.0, "q1-q2": 210.0},
+            "t1_us": {"0": 100.0, "q1": 110.0, "2": 120.0},
+            "t2_times": [40e-6, 45e-6, 50e-6]
+        }
+    });
+    let calib = extract_from_pytket_json(&raw, None).expect("hyphen");
+    assert_eq!(calib.edges.len(), 2);
+    let mut edges = BTreeMap::new();
+    for edge in &calib.edges {
+        edges.insert((edge.q0, edge.q1), edge.gate_time_2q_ns.unwrap());
+    }
+    assert!((edges[&(0, 1)] - 180.0).abs() < 1e-6);
+    assert!((edges[&(1, 2)] - 210.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 30.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].gate_time_1q_ns.unwrap() - 32.0).abs() < 1e-6);
+    assert!((calib.qubits[&2].gate_time_1q_ns.unwrap() - 28.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].t1_us.unwrap() - 100.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].t1_us.unwrap() - 110.0).abs() < 1e-6);
+    assert!((calib.qubits[&2].t1_us.unwrap() - 120.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].t2_us.unwrap() - 40.0).abs() < 1e-6);
+    assert!((calib.qubits[&2].t2_us.unwrap() - 50.0).abs() < 1e-6);
+
+    let generic = json!({
+        "nodes": ["q0", "q1"],
+        "averaged_edge_gate_errors": {"q0-q1": 0.02},
+        "misc": {
+            "gate_time_1q_us": 0.035,
+            "gate_time_2q_s": 250e-9,
+            "t1_us": 80.0,
+            "t2_us": 70.0
+        }
+    });
+    let calib = extract_from_pytket_json(&generic, None).expect("generic");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-4);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 35.0).abs() < 1e-4);
+    assert!((calib.default_gate_time_2q_ns.unwrap() - 250.0).abs() < 1e-4);
+    assert!((calib.qubits[&0].t1_us.unwrap() - 80.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].t2_us.unwrap() - 70.0).abs() < 1e-6);
+
+    let characterised = json!({
+        "n_nodes": 2,
+        "averaged_edge_gate_errors": {"0-1": 0.01},
+        "misc": {
+            "gate_times": {"CX": 200e-9, "CZ": {"q0-q1": 180.0}, "sx": 40.0},
+            "characterisation": {
+                "t1_times": [50e-6, 60e-6],
+                "t2_times": [40e-6, 45e-6]
+            }
+        }
+    });
+    let calib = extract_from_pytket_json(&characterised, None).expect("characterisation");
+    assert!((calib.edges[0].gate_time_2q_ns.unwrap() - 180.0).abs() < 1e-4);
+    assert!((calib.qubits[&0].gate_time_1q_ns.unwrap() - 40.0).abs() < 1e-6);
+    assert!((calib.qubits[&0].t1_us.unwrap() - 50.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].t1_us.unwrap() - 60.0).abs() < 1e-6);
+    assert!((calib.qubits[&1].t2_us.unwrap() - 45.0).abs() < 1e-6);
 }
 
 #[test]
@@ -242,11 +398,7 @@ fn test_auto_detect_and_uncalibrated_payload_omits_calibration_key() {
     let mut bare_counts = BTreeMap::new();
     bare_counts.insert("0".to_owned(), 3900);
     bare_counts.insert("1".to_owned(), 100);
-    let req = ZneproJobRequest::single(
-        "OPENQASM 2.0;\nqreg q[1];\n",
-        bare_counts,
-        None,
-    );
+    let req = ZneproJobRequest::single("OPENQASM 2.0;\nqreg q[1];\n", bare_counts, None);
     let value = req.to_json_value();
     assert!(
         value.get("hardware_calibration").is_none(),
@@ -264,14 +416,16 @@ fn test_auto_detect_and_uncalibrated_payload_omits_calibration_key() {
     let with = ZneproJobRequest::single(
         "OPENQASM 2.0;\nqreg q[1];\n",
         cal_counts,
-        Some(build_neutral_atom_calibration(
-            &NeutralAtomConfig {
-                num_qubits: 1,
-                ..NeutralAtomConfig::default()
-            },
-            None,
-        )
-        .unwrap()),
+        Some(
+            build_neutral_atom_calibration(
+                &NeutralAtomConfig {
+                    num_qubits: 1,
+                    ..NeutralAtomConfig::default()
+                },
+                None,
+            )
+            .unwrap(),
+        ),
     );
     let value = with.to_json_value();
     assert!(value.get("hardware_calibration").is_some());
@@ -375,7 +529,8 @@ fn test_zero_proprietary_ip_leakage() {
         for word in &forbidden {
             let token = word.to_ascii_lowercase();
             assert!(
-                !lower.contains(&token) || markdown_names_only_the_public_method(rel, &lower, &token),
+                !lower.contains(&token)
+                    || markdown_names_only_the_public_method(rel, &lower, &token),
                 "blocked token found in {rel}"
             );
         }
@@ -450,7 +605,16 @@ fn tracked_text_file(rel: &str) -> bool {
     };
     matches!(
         ext,
-        "py" | "pyi" | "rs" | "md" | "toml" | "yml" | "yaml" | "json" | "txt" | "example" | "zk"
+        "py" | "pyi"
+            | "rs"
+            | "md"
+            | "toml"
+            | "yml"
+            | "yaml"
+            | "json"
+            | "txt"
+            | "example"
+            | "zk"
             | "typed"
     )
 }
@@ -498,7 +662,8 @@ fn test_layout_remap_filters_unmapped_edges() {
         ],
         ..Default::default()
     };
-    let remapped = calib.remap_qubits(&QubitLayout::LogicalToPhysical(vec![14, 15]).physical_to_logical());
+    let remapped =
+        calib.remap_qubits(&QubitLayout::LogicalToPhysical(vec![14, 15]).physical_to_logical());
     assert_eq!(remapped.qubits.len(), 2);
     assert!(remapped.qubits.contains_key(&0));
     assert!(remapped.qubits.contains_key(&1));

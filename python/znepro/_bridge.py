@@ -329,7 +329,13 @@ def pytket_object_to_json(source: Any) -> str:
     if isinstance(source, str):
         return source
     as_map = _as_mapping(source)
-    if as_map is not None and "nodes" in as_map:
+    if as_map is not None and (
+        "nodes" in as_map
+        or "n_nodes" in as_map
+        or "averaged_edge_gate_errors" in as_map
+        or "averaged_node_gate_errors" in as_map
+        or "misc" in as_map
+    ):
         return _json_dumps(dict(as_map))
 
     info = getattr(source, "backend_info", None)
