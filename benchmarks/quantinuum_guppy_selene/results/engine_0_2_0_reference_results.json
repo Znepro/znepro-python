@@ -1,0 +1,109 @@
+{
+  "engine": "0.2.0",
+  "client": "znepro==1.2.0",
+  "simulator": "Selene 0.3.8 Quest",
+  "language": "Guppy 1.3",
+  "five_suite_ems_reconciled": 142498,
+  "billing_rule": "one histogram ticket debits max(shots, 2000) + 100; commuting observables on that ticket do not add another 100",
+  "receipts": {
+    "strong_noise": "task-b1de1af8-2ec4-4024-b863-461d86faaea5",
+    "dynamic_bell_fallback": "task-5a9268d5-3589-4342-859b-a5f686f4b30e",
+    "steane_depth_5": "task-7542cbc1-da20-4537-8ca7-de75d18ceb13",
+    "sanitized_dynamic_smoke": "task-fb471a21-cb70-4270-bb2a-c15d7d287a7e",
+    "sixteen_k_utility": "task-5f02a081-7a42-44c5-ab30-8d50894702bf",
+    "earlier_logical_depth_4": "task-acc75c6e-2ebc-4f88-995c-f4e74a606e67"
+  },
+  "depth_sweep": {
+    "observable": "Z5 Z6",
+    "qubits": 12,
+    "shots": 8000,
+    "columns": {
+      "raw": "E(lambda=1), the same histogram submitted to ZNEPro",
+      "lambda3": "folded E(lambda=3); at L=8 this is 0.095500",
+      "lambda5": "folded E(lambda=5)",
+      "linear": "OLS intercept of E = a + b*lambda on scales {1, 3, 5}; at L=8 this is 0.362896",
+      "exponential": "intercept (E1*E5 - E3*E3) / (E1 + E5 - 2*E3)",
+      "znepro": "Engine 0.2.0 mitigation of the lambda=1 histogram"
+    },
+    "mae": {"raw": 0.197805, "linear": 0.144117, "exponential": 0.606535, "znepro": 0.102411},
+    "rmse": {"raw": 0.208648, "linear": 0.160100, "exponential": 0.607091, "znepro": 0.119942},
+    "hqc_one_scale_total": 8564.0,
+    "hqc_three_scale_total": 72348.0,
+    "hqc_ratio": 8.4479,
+    "rows": [
+      {"L": 2, "ideal": 0.632544, "raw": 0.538250, "lambda3": 0.399000, "lambda5": 0.295500, "linear": 0.592979, "exponential": -0.004143, "znepro": 0.544768, "hqc_ratio": 7.7872, "receipt": "task-6828ff44-00a3-4907-8c7e-1c68fe55f0d2", "ems": 8100},
+      {"L": 4, "ideal": 0.632793, "raw": 0.441000, "lambda3": 0.228000, "lambda5": 0.129500, "linear": 0.499792, "exponential": 0.044764, "znepro": 0.446678, "hqc_ratio": 8.3254, "receipt": "task-d2ffdf1c-b330-44d3-aedc-6c13b173f508", "ems": 8100},
+      {"L": 6, "ideal": 0.630093, "raw": 0.398500, "lambda3": 0.140000, "lambda5": 0.050500, "linear": 0.457333, "exponential": 0.003102, "znepro": 0.507506, "hqc_ratio": 8.5328, "receipt": "task-eef89c08-bbe8-4481-91b3-1f08da2f8484", "ems": 8100},
+      {"L": 8, "ideal": 0.594040, "raw": 0.320500, "lambda3": 0.095500, "lambda5": 0.038750, "linear": 0.362896, "exponential": 0.019608, "znepro": 0.607203, "hqc_ratio": 8.6426, "receipt": "task-f045b73c-4f9a-4be7-a2d6-3d9b3e3ed269", "ems": 8100}
+    ],
+    "utility_16k": {
+      "shots": 16000,
+      "ideal": 0.630093,
+      "raw": 0.358250,
+      "znepro": 0.576940,
+      "error_reduction": 0.8045,
+      "ems": 16100,
+      "receipt": "task-5f02a081-7a42-44c5-ab30-8d50894702bf"
+    }
+  },
+  "steane": {
+    "code": "[[7,1,3]]",
+    "references": [2, 6],
+    "targets": [3, 4, 5],
+    "rows": [
+      {"depth": 3, "ideal": 0.904209, "unfiltered": 0.263500, "filtered": 0.630563, "znepro": 0.630768, "kept": 9528, "submitted_shots": 24000, "error_reduction": 0.0008, "ems": 9628, "receipt": "task-cedf5e7e-31e6-42aa-b81b-d11a9deea3a1"},
+      {"depth": 4, "ideal": 0.637688, "unfiltered": 0.116467, "filtered": 0.390973, "znepro": 0.424079, "kept": 9438, "submitted_shots": 30000, "error_reduction": 0.1342, "ems": 9538, "receipt": "task-4e119cd8-5051-40ee-a734-581f7a82fe91"},
+      {"depth": 5, "ideal": 0.491347, "unfiltered": 0.070263, "filtered": 0.278478, "znepro": 0.398851, "kept": 9832, "submitted_shots": 38000, "error_reduction_percent": 56.55, "ems": 9932, "receipt": "task-7542cbc1-da20-4537-8ca7-de75d18ceb13"}
+    ],
+    "earlier_depth_4": {
+      "ideal": 0.637688,
+      "filtered": 0.414849,
+      "znepro": 0.472039,
+      "kept": 15220,
+      "ems": 15320,
+      "error_reduction": 0.2566,
+      "receipt": "task-acc75c6e-2ebc-4f88-995c-f4e74a606e67"
+    }
+  },
+  "noise_sweep": {
+    "observable": "Z5 Z6",
+    "ideal": 0.630093,
+    "shots": 8000,
+    "rows": [
+      {"name": "near_zero", "p_2q": 1e-5, "p_meas": 0.0, "raw": 0.622750, "znepro": 0.622750, "ems": 8100, "receipt": "task-cb852039-507d-4ded-b62b-b9c48518bdb1"},
+      {"name": "ultra_low", "p_2q": 0.001, "p_meas": 0.0025, "raw": 0.591500, "znepro": 0.597460, "ems": 8100, "receipt": "task-67183475-7f9e-4ed1-8afe-ab3e56fdc85c"},
+      {"name": "moderate", "p_2q": 0.008, "p_meas": 0.004, "raw": 0.451500, "znepro": 0.459203, "ems": 8100, "receipt": "task-41425255-fa59-463a-bee0-320fba16f4f6"},
+      {"name": "strong", "p_2q": 0.014, "p_meas": 0.005, "raw": 0.356000, "znepro": 0.579130, "abs_raw": 0.274093, "abs_znepro": 0.050963, "error_reduction": 0.8141, "ems": 8100, "receipt": "task-b1de1af8-2ec4-4024-b863-461d86faaea5"}
+    ]
+  },
+  "h2": {
+    "bond_angstrom": 0.735,
+    "terms": 15,
+    "shots_per_basis": 8000,
+    "exact_hartree": -1.136846575472,
+    "raw_hartree": -1.098289513151,
+    "znepro_hartree": -1.109348727405,
+    "raw_error_mha": 38.557062,
+    "znepro_error_mha": 27.497848,
+    "chemical_accuracy_mha": 1.6,
+    "ten_observable_ticket_ems": 8100,
+    "receipts": [
+      "task-86722d9a-b3fb-48cb-942d-ae17d3923527",
+      "task-ca42bbdc-b651-4461-912d-2df63fc5c05f",
+      "task-f15ca98e-8bd8-4f41-b318-7c554c220b03",
+      "task-163b4189-1797-45e4-9c57-09923ac6ceda",
+      "task-5b40a7f6-3f03-4a44-a121-f5f76aa3b2bd"
+    ]
+  },
+  "dynamic": {
+    "unsanitized_server_error": "not a real number: m[0]==1",
+    "fallback_receipt": "task-5a9268d5-3589-4342-859b-a5f686f4b30e",
+    "fallback_raw": 0.967500,
+    "fallback_znepro": 0.983168,
+    "fallback_ems": 8100,
+    "sanitized_receipt": "task-fb471a21-cb70-4270-bb2a-c15d7d287a7e",
+    "sanitized_shots": 2000,
+    "sanitized_znepro": 0.968,
+    "sanitized_ems": 2100
+  }
+}
