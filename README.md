@@ -341,7 +341,7 @@ These videos follow the usage guide, one step at a time.
 
 ## Quantinuum Guppy 1.3 & Selene Benchmarks (`v1.2.0`)
 
-Five offline-capable suites exercise Production Engine `v0.2.0` through `znepro==1.2.0` on Guppy 1.3 and Selene. The recorded 8,000-shot receipts are in [`benchmarks/quantinuum_guppy_selene/README.md`](benchmarks/quantinuum_guppy_selene/README.md).
+Five offline-capable suites exercise Production Engine `v0.2.0` through `znepro==1.2.0` on Guppy 1.3 and Selene. The recorded 8,000-shot receipts are in the benchmarks repository: [quantinuum_guppy_selene](https://github.com/Znepro/znepro-benchmarks/tree/main/quantinuum_guppy_selene).
 
 - **12-qubit TFIM depth sweep (`L = 2..8`).** Mean absolute error is **0.102** for ZNEPro at λ=1, against **0.144** for linear 3-scale ZNE, **0.607** for exponential 3-scale ZNE, and **0.198** raw. Mean H-series HQC is **8.45×** lower (**8.64×** at `L = 8`). At that depth the λ=3 and λ=5 folded circuits fall to **0.0955** and **0.0388**, so linear OLS is **0.3629** and the exponential intercept is **0.0196**, while ZNEPro returns **0.6072** against the ideal **0.5940**. A separate 16,000-shot run reduced the absolute error by **80.45%**.
 - **2-logical-qubit Steane `[[7,1,3]]` plus λ=1 residual mitigation.** Out-of-sample residual logical error at depth 5 falls by **56.55%** after syndrome post-selection: **0.2785** to **0.3989**, toward the ideal **0.4913**.
@@ -355,7 +355,7 @@ Five offline-capable suites exercise Production Engine `v0.2.0` through `znepro=
 | `python/znepro/` | `ZNEProClient` and the vendor-object bridge |
 | `examples/` | Customer quickstarts and the public Qiskit benchmark script |
 | `benchmarks/braket_case_studies/` | Recorded Braket studies and public receipts |
-| `benchmarks/quantinuum_guppy_selene/` | Guppy 1.3 and Selene validation for package `1.2.0` |
+| [znepro-benchmarks](https://github.com/Znepro/znepro-benchmarks/tree/main/quantinuum_guppy_selene) | Guppy 1.3 and Selene validation for package `1.2.0` |
 | `tests/` | Adapter security tests, Python bindings, customer ticket tests, leak scan |
 
 ## License
