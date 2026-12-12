@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.2.0
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.3.0
 
 [![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
 [![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
@@ -64,9 +64,10 @@ pip install "znepro[braket]"
 pip install "znepro[cirq]"
 pip install "znepro[pytket]"
 pip install "znepro[guppy]"
+pip install "znepro[cudaq]"
 ```
 
-`znepro[guppy]` installs `guppylang` and `selene-sim`. The Selene helpers also run without that extra: shot records are read from `shot.entries`.
+`znepro[guppy]` installs `guppylang` and `selene-sim`. The Selene helpers also run without that extra: shot records are read from `shot.entries`. `znepro[cudaq]` installs NVIDIA CUDA-Q. The CUDA-Q helper still imports it only when a kernel object is translated, so `pip install znepro` stays free of that package.
 
 ```python
 from znepro import estimate_ems, sanitize_dynamic_qasm
@@ -338,6 +339,19 @@ These videos follow the usage guide, one step at a time.
 3. [Inputs: circuit, counts, observables, and bit order](https://www.youtube.com/watch?v=f8WOinoywBA) — [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
 4. [Options and calibration](https://www.youtube.com/watch?v=PbjHb6FT9zQ) — [Calibration card](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md)
 5. [Reading the output](https://www.youtube.com/watch?v=xi60BdQ9In0) — Docs: https://www.znepro.com/docs
+
+## NVIDIA CUDA-Q Integration (λ = 1, Zero Extra QPU Shots)
+
+`cudaq.sample` already writes `bitstring[0]` as `q[0]`. `mitigate_cudaq` keeps that order, so `observable="ZZIII"` is Z on qubits 0 and 1. One sample is one ticket. Install with `pip install "znepro[cudaq]"`. The full script is `examples/cudaq_quickstart.py`.
+
+```python
+import cudaq
+import znepro
+
+counts = cudaq.sample(ghz_kernel, shots_count=256)
+result = znepro.mitigate_cudaq(ghz_kernel, counts, observable="ZZIII")
+print(result.mitigated_expectation)
+```
 
 ## Quantinuum Guppy 1.3 & Selene Benchmarks (`v1.2.0`)
 

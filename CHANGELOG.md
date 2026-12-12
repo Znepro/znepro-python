@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- Optional extra `cudaq` installs NVIDIA CUDA-Q. `mitigate_cudaq` accepts a `@cudaq.kernel` or an OpenQASM 2 string and a `SampleResult` or a counts dict. Sample bitstrings are `q0_left` (`bitstring[0]` is `q[0]`), matching a Pauli such as `ZZIII` on qubits 0 and 1. The base install does not require CUDA-Q.
+
 ## 1.2.0
 
 - `sanitize_dynamic_qasm` drops `if (<creg> == <int>)` prefixes and `reset` lines before a ticket is sealed, and keeps the conditioned gate. `rz(0.45*pi)` is unchanged. `prepare_isa_qasm` / `submit_job` apply it to OpenQASM strings.

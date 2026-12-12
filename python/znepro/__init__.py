@@ -27,7 +27,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -1421,7 +1421,39 @@ class ZNEProClient:
             bit_order=bit_order,
         )
 
+    def mitigate_cudaq(
+        self,
+        kernel_or_qasm: Any,
+        sample_result: Any,
+        observable: str | Sequence[str],
+        *,
+        kernel_args: tuple = (),
+        shots: int | None = None,
+        calibration: HardwareCalibration | None = None,
+        hardware_backend: str | None = "cudaq",
+        backend_name: str | None = "cudaq",
+        timeout_s: float | None = None,
+        poll_interval_s: float = 1.0,
+    ) -> Any:
+        """Submit one CUDA-Q sample. Bitstrings stay ``q0_left`` (``bitstring[0]`` is ``q[0]``)."""
+        from znepro.cudaq_adapter import mitigate_cudaq as _mitigate_cudaq
 
+        return _mitigate_cudaq(
+            kernel_or_qasm,
+            sample_result,
+            observable,
+            kernel_args=kernel_args,
+            client=self,
+            shots=shots,
+            calibration=calibration,
+            hardware_backend=hardware_backend,
+            backend_name=backend_name,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+        )
+
+
+from znepro.cudaq_adapter import mitigate_cudaq  # noqa: E402
 from znepro.selene import (  # noqa: E402
     estimate_ems,
     extract_calibration_from_selene,
@@ -1458,6 +1490,7 @@ __all__ = [
     "estimate_ems",
     "extract_calibration_from_selene",
     "extract_counts_from_selene",
+    "mitigate_cudaq",
     "mitigate_selene_run",
     "sanitize_dynamic_qasm",
     "open_envelope",
