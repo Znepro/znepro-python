@@ -285,6 +285,12 @@ def braket_object_to_json(source: Any) -> str:
     raise TypeError("unsupported Braket calibration source")
 
 
+_CIRQ_EDGE_FIELDS = {
+    "two_qubit_cz_pauli_error",
+    "two_qubit_parallel_sycamore_gate_xeb_pauli_error_per_cycle",
+}
+
+
 def _normalize_cirq_key(key: Any) -> str:
     if isinstance(key, tuple) and len(key) == 2:
         return f"({key[0]}, {key[1]})"
@@ -295,12 +301,28 @@ def _normalize_cirq_key(key: Any) -> str:
     return text
 
 
-def _normalize_cirq_mapping(raw: Any) -> dict[str, Any]:
+def _cirq_qubit_token(key: Any) -> str:
+    if isinstance(key, int) and not isinstance(key, bool):
+        return str(key)
+    if isinstance(key, tuple) and len(key) == 2 and all(isinstance(part, int) for part in key):
+        return f"({key[0]}, {key[1]})"
+    return _normalize_cirq_key(key)
+
+
+def _normalize_cirq_edge_key(key: Any) -> str:
+    """Serialize one two-qubit calibration key for the Rust pair parser."""
+    if isinstance(key, tuple) and len(key) == 2:
+        return f"{_cirq_qubit_token(key[0])}-{_cirq_qubit_token(key[1])}"
+    return _normalize_cirq_key(key)
+
+
+def _normalize_cirq_mapping(raw: Any, *, edges: bool = False) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         return {}
     out: dict[str, Any] = {}
     for key, value in raw.items():
-        out[_normalize_cirq_key(key)] = value
+        name = _normalize_cirq_edge_key(key) if edges else _normalize_cirq_key(key)
+        out[name] = value
     return out
 
 
@@ -317,7 +339,7 @@ def cirq_object_to_json(source: Any, qubit_order: Sequence[str] | None = None) -
     payload: dict[str, Any] = {}
     for key, value in as_map.items():
         if isinstance(value, Mapping):
-            payload[str(key)] = _normalize_cirq_mapping(value)
+            payload[str(key)] = _normalize_cirq_mapping(value, edges=str(key) in _CIRQ_EDGE_FIELDS)
         else:
             payload[str(key)] = value
     return _json_dumps(payload)

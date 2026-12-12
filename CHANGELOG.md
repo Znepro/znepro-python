@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- `mitigate_cirq` submits one Cirq histogram. Omitted `qubit_order` is `tuple(sorted(circuit.all_qubits()))`, shared by the OpenQASM export, the measurement bitstrings, and `extract_from_cirq`. Bit `i` is that qubit, so `ZZIII` is Z on qubits 0 and 1. An OpenQASM string plus a counts dict does not import Cirq.
+- Two-qubit calibration keys `((0, 0), (0, 1))`, `"(0, 0)-(0, 1)"`, `"(0, 0),(0, 1)"`, and `"0_1"` map through `qubit_order` onto an edge.
+
 ## 1.3.0
 
 - Optional extra `cudaq` installs NVIDIA CUDA-Q. `mitigate_cudaq` accepts a `@cudaq.kernel` or an OpenQASM 2 string and a `SampleResult` or a counts dict. Sample bitstrings are `q0_left` (`bitstring[0]` is `q[0]`), matching a Pauli such as `ZZIII` on qubits 0 and 1. The base install does not require CUDA-Q.

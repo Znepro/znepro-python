@@ -27,7 +27,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -1452,7 +1452,37 @@ class ZNEProClient:
             poll_interval_s=poll_interval_s,
         )
 
+    def mitigate_cirq(
+        self,
+        circuit_or_qasm: Any,
+        result_or_counts: Any,
+        observable: str | Sequence[str],
+        *,
+        qubit_order: Sequence[Any] | None = None,
+        shots: int | None = None,
+        calibration: Any = None,
+        hardware_backend: str | None = None,
+        timeout_s: float | None = None,
+        poll_interval_s: float = 1.0,
+    ) -> Any:
+        """Submit one Cirq sample. Bit ``i`` is ``qubit_order[i]`` (``q0_left``)."""
+        from znepro.cirq_adapter import mitigate_cirq as _mitigate_cirq
 
+        return _mitigate_cirq(
+            circuit_or_qasm,
+            result_or_counts,
+            observable,
+            qubit_order=qubit_order,
+            client=self,
+            shots=shots,
+            calibration=calibration,
+            hardware_backend=hardware_backend,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+        )
+
+
+from znepro.cirq_adapter import mitigate_cirq  # noqa: E402
 from znepro.cudaq_adapter import mitigate_cudaq  # noqa: E402
 from znepro.selene import (  # noqa: E402
     estimate_ems,
@@ -1490,6 +1520,7 @@ __all__ = [
     "estimate_ems",
     "extract_calibration_from_selene",
     "extract_counts_from_selene",
+    "mitigate_cirq",
     "mitigate_cudaq",
     "mitigate_selene_run",
     "sanitize_dynamic_qasm",

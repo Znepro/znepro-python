@@ -73,26 +73,139 @@ fn build_key_order(raw: &Value, qubit_order: Option<&[String]>) -> BTreeMap<Stri
     map
 }
 
-fn parse_pair_key(key: &str, order: &BTreeMap<String, u32>) -> Option<(u32, u32)> {
-    let norm = normalize_grid_key(key);
-    let parts: Vec<&str> = if norm.contains('_') {
-        norm.split('_').collect()
-    } else if norm.contains('-') {
-        norm.split('-').collect()
-    } else {
-        return None;
-    };
-    if parts.len() != 2 {
+fn lookup_qubit(token: &str, order: &BTreeMap<String, u32>) -> Option<u32> {
+    let token = token.trim();
+    if token.is_empty() {
         return None;
     }
-    let left = order
-        .get(parts[0])
-        .copied()
-        .or_else(|| parts[0].parse::<u32>().ok())?;
-    let right = order
-        .get(parts[1])
-        .copied()
-        .or_else(|| parts[1].parse::<u32>().ok())?;
+    if let Some(idx) = order.get(token).copied() {
+        return Some(idx);
+    }
+    let norm = normalize_grid_key(token);
+    if let Some(idx) = order.get(&norm).copied() {
+        return Some(idx);
+    }
+    if token.chars().all(|ch| ch.is_ascii_digit()) {
+        return token.parse::<u32>().ok();
+    }
+    None
+}
+
+/// Split one wrapping parenthesis pair only when it covers the whole string.
+fn matching_outer_paren(raw: &str) -> Option<&str> {
+    let text = raw.trim();
+    if text.len() < 2 || !text.starts_with('(') || !text.ends_with(')') {
+        return None;
+    }
+    let mut depth = 0i32;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && index != text.len() - 1 {
+                    return None;
+                }
+                if depth < 0 {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    Some(text[1..text.len() - 1].trim())
+}
+
+fn split_top_level(raw: &str, sep: char) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    let mut at: Option<usize> = None;
+    for (index, ch) in raw.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            found if found == sep && depth == 0 => {
+                if at.is_some() {
+                    return None;
+                }
+                at = Some(index);
+            }
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    let index = at?;
+    let left = raw[..index].trim();
+    let right = raw[index + sep.len_utf8()..].trim();
+    if left.is_empty() || right.is_empty() {
+        return None;
+    }
+    Some((left, right))
+}
+
+fn looks_like_qubit_token(token: &str) -> bool {
+    let token = token.trim();
+    if token.is_empty() {
+        return false;
+    }
+    if token.chars().all(|ch| ch.is_ascii_digit()) {
+        return true;
+    }
+    matching_outer_paren(token).is_some() || token.starts_with('(')
+}
+
+/// Cirq edge keys: `0_1`, `(0, 1)`, `(0, 0)-(0, 1)`, `(0, 0),(0, 1)`, `((0, 0), (0, 1))`.
+fn split_two_qubits(raw: &str) -> Option<(String, String)> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Some(inner) = matching_outer_paren(text) {
+        if let Some((left, right)) = split_top_level(inner, ',') {
+            if looks_like_qubit_token(left) && looks_like_qubit_token(right) {
+                return Some((left.to_string(), right.to_string()));
+            }
+        }
+    }
+    if let Some((left, right)) = split_top_level(text, '-') {
+        if looks_like_qubit_token(left) && looks_like_qubit_token(right) {
+            return Some((left.to_string(), right.to_string()));
+        }
+    }
+    if let Some((left, right)) = split_top_level(text, ',') {
+        if looks_like_qubit_token(left) && looks_like_qubit_token(right) {
+            return Some((left.to_string(), right.to_string()));
+        }
+    }
+    if !text.contains('(') && !text.contains(')') {
+        let parts: Vec<&str> = text.split('_').filter(|part| !part.is_empty()).collect();
+        let digits = parts
+            .iter()
+            .all(|part| part.chars().all(|ch| ch.is_ascii_digit()));
+        if digits && parts.len() == 2 {
+            return Some((parts[0].to_string(), parts[1].to_string()));
+        }
+        if digits && parts.len() == 4 {
+            return Some((
+                format!("({}, {})", parts[0], parts[1]),
+                format!("({}, {})", parts[2], parts[3]),
+            ));
+        }
+    }
+    None
+}
+
+fn parse_pair_key(key: &str, order: &BTreeMap<String, u32>) -> Option<(u32, u32)> {
+    let (left, right) = split_two_qubits(key)?;
+    let left = lookup_qubit(&left, order)?;
+    let right = lookup_qubit(&right, order)?;
     Some((left, right))
 }
 

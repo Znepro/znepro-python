@@ -193,6 +193,29 @@ fn test_cirq_grid_qubits_and_asymmetric_readout() {
 }
 
 #[test]
+fn test_cirq_two_qubit_edge_key_forms() {
+    let order = vec!["(0, 0)".to_string(), "(0, 1)".to_string()];
+    let keys = [
+        "((0, 0), (0, 1))",
+        "(0, 0)-(0, 1)",
+        "(0, 0),(0, 1)",
+        "0_1",
+        "(0, 1)",
+    ];
+    for key in keys {
+        let raw = json!({
+            "single_qubit_idle_t1_micros": {"(0, 0)": 40.0, "(0, 1)": 35.0},
+            "two_qubit_cz_pauli_error": {key: 0.015}
+        });
+        let calib = znepro_sdk::extract_from_cirq_json_with_order(&raw, None, Some(&order))
+            .unwrap_or_else(|err| panic!("{key}: {err}"));
+        assert_eq!(calib.edges.len(), 1, "{key}");
+        assert_eq!((calib.edges[0].q0, calib.edges[0].q1), (0, 1), "{key}");
+        assert!((calib.edges[0].error_2q - 0.015).abs() < 1e-12, "{key}");
+    }
+}
+
+#[test]
 fn test_pytket_confusion_matrix_and_qccd_defaults() {
     let raw = json!({
         "nodes": ["q0", "q1"],

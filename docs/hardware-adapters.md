@@ -19,9 +19,31 @@ calibration = extract_from_qiskit(backend, layout=[10, 11, 12])
 
 `extract_from_braket(device, layout=[0, 1, 2])` accepts standardized gate-model properties and provider payloads for Rigetti (including `Cepheus-1-108Q`, 108 qubits), IonQ, and IQM. IQM's 1-based node labels are rewritten to 0-based OpenQASM indices.
 
-## Google Cirq
+## Google Cirq (`znepro[cirq]`)
 
-`extract_from_cirq(metrics, qubit_order=[...])` maps `GridQubit` names, parallel entangling errors, and asymmetric `p00` / `p11` readout onto contiguous OpenQASM indices.
+`mitigate_cirq` reads one `cirq.Circuit` and one `cirq.Result` (or an OpenQASM 2 string and a counts dict). When `qubit_order` is omitted it is `tuple(sorted(circuit.all_qubits()))`. That same tuple is the OpenQASM register order, the histogram order, and the calibration order. Bit `i` is `qubits[i]`, so `"ZZIII"` is Z on qubits 0 and 1 whether `cirq.measure` used one key or `m0`, `m1`, … and whether those arguments were permuted. Non-OpenQASM gates (`ISwapPowGate`, fractional `HPowGate` / `CZPowGate`) are decomposed before export. A gate that still cannot be written as OpenQASM 2 raises `ValueError` and does not open a ticket.
+
+`hardware_backend` is the published device id, for example `"google_weber"`, `"ionq_aria"`, `"pasqal_fresnel"`, or `"aqt_ibex"`. Omitting it stores `superconducting`. `ZNEPRO_API_KEY` is read only when you do not pass `api_key` or an existing client.
+
+```python
+import os
+import cirq
+from znepro import ZNEProClient, mitigate_cirq
+
+qubits = cirq.LineQubit.range(5)
+circuit = cirq.Circuit(
+    cirq.H(qubits[0]),
+    cirq.CNOT(qubits[0], qubits[1]),
+    cirq.measure(*qubits, key="m"),
+)
+sampled = cirq.Simulator().run(circuit, repetitions=256)
+result = mitigate_cirq(circuit, sampled, observable="ZZIII", api_key=os.environ["ZNEPRO_API_KEY"])
+
+client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])
+same = client.mitigate_cirq(circuit, sampled, observable="ZZIII", hardware_backend="ionq_aria")
+```
+
+`extract_from_cirq(metrics, qubit_order=[...])` maps `GridQubit` names, parallel entangling errors, and asymmetric `p00` / `p11` readout onto those same indices. Two-qubit keys may be `((0, 0), (0, 1))`, `"(0, 0)-(0, 1)"`, `"(0, 0),(0, 1)"`, `"(0, 1)"`, or `"0_1"`.
 
 ## Quantinuum and TKET
 

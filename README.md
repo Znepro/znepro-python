@@ -1,4 +1,4 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.3.0
+# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.4.0
 
 [![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
 [![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
@@ -67,7 +67,7 @@ pip install "znepro[guppy]"
 pip install "znepro[cudaq]"
 ```
 
-`znepro[guppy]` installs `guppylang` and `selene-sim`. The Selene helpers also run without that extra: shot records are read from `shot.entries`. `znepro[cudaq]` installs NVIDIA CUDA-Q. The CUDA-Q helper still imports it only when a kernel object is translated, so `pip install znepro` stays free of that package.
+`znepro[guppy]` installs `guppylang` and `selene-sim`. The Selene helpers also run without that extra: shot records are read from `shot.entries`. `znepro[cudaq]` and `znepro[cirq]` install NVIDIA CUDA-Q and Cirq. Those helpers import the extra only when a circuit object must be translated, so `pip install znepro` stays free of both packages. An OpenQASM string and a counts dict do not import them.
 
 ```python
 from znepro import estimate_ems, sanitize_dynamic_qasm
@@ -351,6 +351,25 @@ import znepro
 counts = cudaq.sample(ghz_kernel, shots_count=256)
 result = znepro.mitigate_cudaq(ghz_kernel, counts, observable="ZZIII")
 print(result.mitigated_expectation)
+```
+
+## Google Cirq (`znepro[cirq]`, λ = 1, Zero Extra QPU Shots)
+
+`mitigate_cirq` puts `sorted(circuit.all_qubits())` on both the OpenQASM register and the histogram, unless you pass the same `qubit_order` yourself. Bit `i` is that qubit, so `observable="ZZIII"` is Z on qubits 0 and 1. One sample is one ticket. `hardware_backend` is the published device id (`"google_weber"`, `"ionq_aria"`, `"pasqal_fresnel"`, `"aqt_ibex"`, …). Omitting it stores `superconducting`. Install with `pip install "znepro[cirq]"`. The full script is `examples/cirq_quickstart.py`.
+
+```python
+import os
+import cirq
+import znepro
+
+qubits = cirq.LineQubit.range(5)
+circuit = cirq.Circuit(cirq.H(qubits[0]), cirq.CNOT(qubits[0], qubits[1]), cirq.measure(*qubits, key="m"))
+result = cirq.Simulator().run(circuit, repetitions=256)
+mitigated = znepro.mitigate_cirq(circuit, result, observable="ZZIII", api_key=os.environ["ZNEPRO_API_KEY"])
+print(mitigated.mitigated_expectation)
+
+client = znepro.ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])
+same = client.mitigate_cirq(circuit, result, observable="ZZIII", hardware_backend="google_weber")
 ```
 
 ## Quantinuum Guppy 1.3 & Selene Benchmarks (`v1.2.0`)
