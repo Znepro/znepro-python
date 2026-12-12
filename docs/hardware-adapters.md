@@ -36,7 +36,7 @@ circuit = cirq.Circuit(
     cirq.CNOT(qubits[0], qubits[1]),
     cirq.measure(*qubits, key="m"),
 )
-sampled = cirq.Simulator().run(circuit, repetitions=256)
+sampled = cirq.Simulator().run(circuit, repetitions=4000)
 result = mitigate_cirq(circuit, sampled, observable="ZZIII", api_key=os.environ["ZNEPRO_API_KEY"])
 
 client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])

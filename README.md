@@ -320,7 +320,7 @@ Traffic to the API uses TLS 1.2 or newer. API keys are stored as HMAC/SHA-256 ha
 - [Quickstart](https://github.com/Znepro/znepro-python/blob/main/docs/quickstart.md) — one hardware run, one R2 ticket, Python and Rust
 - [Hardware adapters](https://github.com/Znepro/znepro-python/blob/main/docs/hardware-adapters.md) — IBM Qiskit, AWS Braket, Cirq, TKET, neutral atom
 - [Wire schema and receipts](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md) — `hardware_calibration` and receipt attestation
-- [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies. The archived engine 0.1.8 replay of 25 IBM Fez cases has zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3. The archived engine `v0.1.4` 100-qubit `ibm_fez` utility baseline reports about a 79% MAE reduction from one noisy histogram ([10.5281/zenodo.23986616](https://doi.org/10.5281/zenodo.23986616)). Production is Engine `v0.2.0`.
+- [Benchmarks](https://github.com/Znepro/znepro-benchmarks) — public case studies. The archived engine 0.1.8 replay of 25 IBM Fez cases has zero-telemetry mean absolute error 0.054999, against 0.061687 for engine 0.1.3. The archived engine `v0.1.4` 100-qubit `ibm_fez` utility baseline reports about a 79% MAE reduction from one noisy histogram. Production is Engine `v0.2.0`.
 
 ## Official links
 
@@ -328,7 +328,7 @@ Traffic to the API uses TLS 1.2 or newer. API keys are stored as HMAC/SHA-256 ha
 - AWS Marketplace listing: https://aws.amazon.com/marketplace/pp/prodview-57wqi7fpn22oy
 - AWS subscriber sign-in: https://www.znepro.com/aws/login
 - Support: https://www.znepro.com/support
-- Benchmark archive: https://doi.org/10.5281/zenodo.23986616
+- Benchmarks: https://github.com/Znepro/znepro-benchmarks
 
 ## Video guide
 
@@ -348,7 +348,7 @@ These videos follow the usage guide, one step at a time.
 import cudaq
 import znepro
 
-counts = cudaq.sample(ghz_kernel, shots_count=256)
+counts = cudaq.sample(ghz_kernel, shots_count=4000)
 result = znepro.mitigate_cudaq(ghz_kernel, counts, observable="ZZIII")
 print(result.mitigated_expectation)
 ```
@@ -364,7 +364,7 @@ import znepro
 
 qubits = cirq.LineQubit.range(5)
 circuit = cirq.Circuit(cirq.H(qubits[0]), cirq.CNOT(qubits[0], qubits[1]), cirq.measure(*qubits, key="m"))
-result = cirq.Simulator().run(circuit, repetitions=256)
+result = cirq.Simulator().run(circuit, repetitions=4000)
 mitigated = znepro.mitigate_cirq(circuit, result, observable="ZZIII", api_key=os.environ["ZNEPRO_API_KEY"])
 print(mitigated.mitigated_expectation)
 

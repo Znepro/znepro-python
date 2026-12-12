@@ -30,7 +30,7 @@ def ghz_circuit() -> tuple[cirq.Circuit, tuple[cirq.Qid, ...]]:
 
 def main() -> None:
     circuit, _qubits = ghz_circuit()
-    sampled = cirq.Simulator().run(circuit, repetitions=256)
+    sampled = cirq.Simulator().run(circuit, repetitions=4000)
     print(sampled.histogram(key="m"))
     key = os.environ.get("ZNEPRO_API_KEY", "").strip()
     if not key:

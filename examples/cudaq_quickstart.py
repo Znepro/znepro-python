@@ -27,7 +27,7 @@ def ghz_kernel():
 
 
 def main() -> None:
-    counts = cudaq.sample(ghz_kernel, shots_count=256)
+    counts = cudaq.sample(ghz_kernel, shots_count=4000)
     print(dict(counts.items()))
     key = os.environ.get("ZNEPRO_API_KEY", "").strip()
     if not key:
