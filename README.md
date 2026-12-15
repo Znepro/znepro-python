@@ -3,6 +3,7 @@
 [![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
 [![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
 [![Qiskit 2.x](https://img.shields.io/badge/Qiskit-2.x-6929c4)](https://qiskit.github.io/ecosystem/p/7b8f07f7/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Znepro/znepro-python/blob/main/examples/quickstart_colab.ipynb)
 
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: https://znepro.com — documentation: https://znepro.com/docs
 
@@ -36,9 +37,12 @@ Built around a zero-internal-dependency Rust core with native Python `abi3` bind
 
 Both channels issue a `znepro_live_...` key. Pass it as `ZNEPRO_API_KEY`. The SDK call is the same either way. The ticket API default remains `https://api.znepro.com`.
 
-### Option A — Direct web console
+### Option A — Direct web console (No credit card required)
 
-Sign up at [https://www.znepro.com](https://www.znepro.com). A passwordless email one-time code, Google, or GitHub opens the console, and the dashboard generates a `znepro_live_...` key immediately. A card-verified account starts with 25,000 effective measurement shots (EMS). A dual collaborator referral adds 10,000 EMS. Prepaid wallet top-ups start at $10.
+Sign in at https://www.znepro.com with **GitHub**, **Google**, or a work/academic email (or a passwordless email one-time code) to open the console and mint a `znepro_live_...` key immediately:
+
+- **Instant Starter Tier (No card required):** Eligible GitHub, Google, and work/academic email sign-ins receive **10,000 free effective measurement shots (EMS)** instantly—enough for 2–4 live single-run ($\lambda = 1$) hardware jobs right away (up to 5 committed sandbox tickets / 24h).
+- **Card-Verified Upgrade:** Verify a card anytime ($0 charge) to unlock the remaining **+15,000 EMS** (**25,000 free EMS total**) and lift daily sandbox rate limits. A dual collaborator referral adds **10,000 EMS**. Prepaid wallet top-ups start at $10.
 
 ### Option B — AWS Marketplace
 
@@ -97,6 +101,8 @@ Add the crate path (or the published package) to your `Cargo.toml`. Dependencies
 ---
 
 ## Python Quickstart
+
+> **Run in browser (zero local setup):** [Launch the 1-click interactive benchmark in Google Colab](https://colab.research.google.com/github/Znepro/znepro-python/blob/main/examples/quickstart_colab.ipynb).
 
 ### 1. Uncalibrated single hardware run (primary)
 
