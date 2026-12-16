@@ -52,15 +52,31 @@ def test_extract_counts_bit_orders() -> None:
     assert extract_counts_from_selene(result, "c", "qiskit") == {"01": 2}
 
 
-def test_estimate_ems_matches_the_ten_observable_ticket() -> None:
-    assert estimate_ems(8000, 10) == 8100
-    assert estimate_ems(8000, 1) == 8100
-    assert estimate_ems(8000, 10, n_tickets=5) == 40500
-    assert estimate_ems(1500, 1) == 2100
+def test_estimate_ems_uses_active_width() -> None:
+    assert estimate_ems(8192, 2) == 200
+    assert estimate_ems(8192, active_qubits=2, n_observables=10) == 200
+    assert estimate_ems(8192, 6) == 200
+    assert estimate_ems(8192, 7) == 1000
+    assert estimate_ems(8192, 14) == 1000
+    assert estimate_ems(8192, 15) == 2000
+    assert estimate_ems(8192, 24) == 2000
+    assert estimate_ems(8192, 25) == 4000
+    assert estimate_ems(8192, 36) == 4000
+    assert estimate_ems(2000, 28) == 2000
+    assert estimate_ems(10_000, 50) == 4000
+    assert estimate_ems(1500, 2) == 100
+    assert estimate_ems(8192) == 4000
+    assert estimate_ems(8192, active_qubits=0) == 4000
+    assert estimate_ems(8192, 2, n_tickets=3) == 600
+    wide = "OPENQASM 2.0;\nqreg q[156];\nh q[0];\ncx q[0],q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\n"
+    assert estimate_ems(8192, qasm=wide) == 200
+    assert estimate_ems(8192, active_qubits=40, qasm=wide) == 200
     with pytest.raises(ValueError):
         estimate_ems(0, 1)
     with pytest.raises(ValueError):
-        estimate_ems(8000, 0)
+        estimate_ems(8192, n_observables=0)
+    with pytest.raises(ValueError):
+        estimate_ems(8192, n_tickets=0)
 
 
 def test_dry_run_sanitizes_without_a_client() -> None:
@@ -70,7 +86,7 @@ def test_dry_run_sanitizes_without_a_client() -> None:
     assert ticket.dry_run is True
     assert ticket.result is None
     assert ticket.shots == 2000
-    assert ticket.estimate_ems == 2100
+    assert ticket.estimate_ems == 100
     assert "if" not in ticket.qasm
     assert "reset" not in ticket.qasm
     assert "x q[0];" in ticket.qasm

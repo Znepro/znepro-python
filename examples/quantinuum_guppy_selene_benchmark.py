@@ -60,8 +60,8 @@ def main() -> None:
 
     shots = [_Shot([("c", [0, 0, 0, 0])]) for _ in range(2000)]
     counts = extract_counts_from_selene(_Result(shots), "c", "q0_left")
-    print("histogram", counts, "ems", estimate_ems(sum(counts.values()), 1))
-    print("ten observables, one ticket", estimate_ems(8000, 10))
+    print("histogram", counts, "ems", estimate_ems(sum(counts.values()), active_qubits=4))
+    print("two active qubits, 8192 shots", estimate_ems(8192, 2))
 
     logical = filter_steane_tfim_counts({"0" * 14: 8, "1" + "0" * 13: 2})
     print(

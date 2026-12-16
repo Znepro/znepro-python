@@ -27,26 +27,76 @@ _COHERENCE_S = 1000.0
 _GATE_1Q_S = 25e-9
 _GATE_2Q_S = 250e-9
 MIN_BILLED_SHOTS = 2000
-EMS_TICKET_FEE = 100
+EMS_SHOT_CEILING = 4000
+EMS_MIN_TICKET = 100
+_QUBIT_INDEX = re.compile(r"q\[(\d+)\]")
 
 
-def estimate_ems(shots: int, n_observables: int = 1, *, n_tickets: int = 1) -> int:
+def _width_weight(active_qubits: int) -> float:
+    """Active-width weight. Matches the wallet: 0.05 / 0.25 / 0.50 / 1.00."""
+    if active_qubits <= 6:
+        return 0.05
+    if active_qubits <= 14:
+        return 0.25
+    if active_qubits <= 24:
+        return 0.50
+    return 1.0
+
+
+def _active_qubits_in_qasm(qasm: str) -> int:
+    """Qubits named by a gate or a measurement. The ``qreg`` width is not a count."""
+    seen: set[int] = set()
+    for line in _strip_comments(qasm).splitlines():
+        body = line.strip().rstrip(";").strip()
+        if not body or body.startswith(
+            ("OPENQASM", "include", "#pragma", "qreg", "creg", "qubit[", "bit[", "barrier")
+        ):
+            continue
+        head = body.split(None, 1)[0].lower()
+        if head in {"delay", "barrier"}:
+            continue
+        for match in _QUBIT_INDEX.finditer(body):
+            seen.add(int(match.group(1)))
+    return len(seen)
+
+
+def estimate_ems(
+    shots: int,
+    active_qubits: int = 25,
+    *,
+    qasm: str | None = None,
+    n_observables: int = 1,
+    n_tickets: int = 1,
+) -> int:
     """EMS debited for one or more sealed histogram tickets.
 
-    A ticket that carries one histogram is billed ``max(shots, 2000) + 100``.
-    Pauli labels passed together as ``observables=[...]`` stay on that same
-    ticket, so a 10-observable H2 basis is 8,100 EMS at 8,000 shots, the same
-    as a single observable. ``n_observables`` must be positive and does not
-    multiply the 100. Each extra measurement basis is another ticket: pass
-    ``n_tickets``.
+    One ticket is ``max(100, round(min(shots, 4000) * w(N_active)))``.
+    ``w`` is 0.05 for 1–6 active qubits, 0.25 for 7–14, 0.50 for 15–24, and
+    1.00 at 25 and above. Width 0, and the default ``active_qubits=25`` when
+    the caller does not pass a program, bill at the utility weight. A
+    calibration card and extra commuting observables on the same histogram add
+    0%; ``n_observables`` must be positive and does not change the quote.
+    Pass ``qasm`` to count wires a gate or measurement names (a wide ``qreg``
+    that only touches two qubits is width 2). Each extra measurement basis is
+    another ticket: pass ``n_tickets``.
     """
     if int(shots) < 1:
         raise ValueError("shots must be positive")
+    if int(active_qubits) < 0:
+        raise ValueError("active_qubits must be non-negative")
     if int(n_observables) < 1:
         raise ValueError("n_observables must be positive")
     if int(n_tickets) < 1:
         raise ValueError("n_tickets must be positive")
-    per_ticket = max(int(shots), MIN_BILLED_SHOTS) + EMS_TICKET_FEE
+    width = int(active_qubits)
+    if qasm is not None:
+        touched = _active_qubits_in_qasm(qasm)
+        if touched > 0:
+            width = touched
+    if width <= 0:
+        width = 25
+    weighted = min(int(shots), EMS_SHOT_CEILING) * _width_weight(width)
+    per_ticket = max(EMS_MIN_TICKET, int(weighted + 0.5))
     return int(n_tickets) * per_ticket
 
 
@@ -360,7 +410,7 @@ def mitigate_selene_run(
         raise ValueError(f"shots={shots} does not match sum(counts)={total}")
     if total < int(min_shots):
         raise ValueError(f"histogram has {total} shots; the ticket floor is {min_shots}")
-    quoted = estimate_ems(total, len(labels))
+    quoted = estimate_ems(total, qasm=cleaned, n_observables=len(labels))
     if dry_run:
         return SeleneMitigation(
             counts=histogram,

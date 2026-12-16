@@ -6,9 +6,10 @@ from znepro import estimate_ems, sanitize_dynamic_qasm
 from znepro.qec import filter_steane_logical_counts, z_syndrome
 
 
-def test_ten_observable_ticket_bills_8100() -> None:
-    assert estimate_ems(8000, 10) == 8100
-    assert estimate_ems(8000, 1) == 8100
+def test_active_width_quote_ignores_observable_count() -> None:
+    assert estimate_ems(8192, 2) == 200
+    assert estimate_ems(8192, active_qubits=2, n_observables=10) == 200
+    assert estimate_ems(2000, 28) == 2000
 
 
 def test_sanitize_dynamic_qasm_keeps_the_gate_body() -> None:
