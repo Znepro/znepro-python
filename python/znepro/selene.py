@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import warnings
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -62,7 +63,7 @@ def _active_qubits_in_qasm(qasm: str) -> int:
 
 def estimate_ems(
     shots: int,
-    active_qubits: int = 25,
+    active_qubits: int | None = None,
     *,
     qasm: str | None = None,
     n_observables: int = 1,
@@ -72,29 +73,39 @@ def estimate_ems(
 
     One ticket is ``max(100, round(min(shots, 4000) * w(N_active)))``.
     ``w`` is 0.05 for 1–6 active qubits, 0.25 for 7–14, 0.50 for 15–24, and
-    1.00 at 25 and above. Width 0, and the default ``active_qubits=25`` when
-    the caller does not pass a program, bill at the utility weight. A
-    calibration card and extra commuting observables on the same histogram add
-    0%; ``n_observables`` must be positive and does not change the quote.
+    1.00 at 25 and above. Width 0 bills at the utility weight. Omitting both
+    ``active_qubits`` and ``qasm`` warns and assumes 25. A calibration card
+    and extra commuting observables on the same histogram add 0%;
+    ``n_observables`` must be positive and does not change the quote.
     Pass ``qasm`` to count wires a gate or measurement names (a wide ``qreg``
     that only touches two qubits is width 2). Each extra measurement basis is
     another ticket: pass ``n_tickets``.
     """
     if int(shots) < 1:
         raise ValueError("shots must be positive")
-    if int(active_qubits) < 0:
+    if active_qubits is not None and int(active_qubits) < 0:
         raise ValueError("active_qubits must be non-negative")
     if int(n_observables) < 1:
         raise ValueError("n_observables must be positive")
     if int(n_tickets) < 1:
         raise ValueError("n_tickets must be positive")
-    width = int(active_qubits)
-    if qasm is not None:
-        touched = _active_qubits_in_qasm(qasm)
-        if touched > 0:
-            width = touched
-    if width <= 0:
+    if active_qubits is None and qasm is None:
+        warnings.warn(
+            "Neither active_qubits nor qasm was provided to estimate_ems(); "
+            "assuming worst-case active_qubits=25 (w=1.00). Pass active_qubits=N "
+            "or qasm=... for accurate small-circuit quotes.",
+            UserWarning,
+            stacklevel=2,
+        )
         width = 25
+    else:
+        width = 25 if active_qubits is None else int(active_qubits)
+        if qasm is not None:
+            touched = _active_qubits_in_qasm(qasm)
+            if touched > 0:
+                width = touched
+        if width <= 0:
+            width = 25
     weighted = min(int(shots), EMS_SHOT_CEILING) * _width_weight(width)
     per_ticket = max(EMS_MIN_TICKET, int(weighted + 0.5))
     return int(n_tickets) * per_ticket

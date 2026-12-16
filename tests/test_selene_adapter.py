@@ -65,7 +65,8 @@ def test_estimate_ems_uses_active_width() -> None:
     assert estimate_ems(2000, 28) == 2000
     assert estimate_ems(10_000, 50) == 4000
     assert estimate_ems(1500, 2) == 100
-    assert estimate_ems(8192) == 4000
+    with pytest.warns(UserWarning, match="active_qubits=25"):
+        assert estimate_ems(8192) == 4000
     assert estimate_ems(8192, active_qubits=0) == 4000
     assert estimate_ems(8192, 2, n_tickets=3) == 600
     wide = "OPENQASM 2.0;\nqreg q[156];\nh q[0];\ncx q[0],q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];\n"
