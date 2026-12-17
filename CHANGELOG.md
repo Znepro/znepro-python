@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.4
+
+- Whole-register `measure q -> c` and `if(<creg>==<int>) measure q -> c` expand to `measure q[i] -> c[i]` before idle-wire compaction. A measured wire with no gate stays active. Mismatched or undeclared registers raise `ValueError`.
+- `gate ... { ... }` blocks stay intact across compaction, so formal arguments are not rewritten as device wires. `r` and `prx` are recognized 1-qubit, 2-angle gates. An undefined gate raises `ValueError` before upload.
+- `ZNEProTaskFailed` carries `task_id`, `code`, and the untruncated `raw_error` (or `error_message`).
+- Receipts keep `gain_cap_reason`, `mitigation_applied`, and `billing_mode`.
+
 ## 1.4.2
 
 - `estimate_ems` warns when the caller omits both `active_qubits` and `qasm`. That call used to assume the 25-qubit utility width (`w = 1.00`) without a warning. The package version is 1.4.2.

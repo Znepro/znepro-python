@@ -28,7 +28,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.4.3"
+__version__ = "1.4.4"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -361,6 +361,236 @@ class PreparedIsaCircuit:
     calibration: HardwareCalibration | None = None
 
 
+_NATIVE_GATES = frozenset(
+    {
+        "u",
+        "u0",
+        "u1",
+        "u2",
+        "u3",
+        "p",
+        "cx",
+        "id",
+        "x",
+        "y",
+        "z",
+        "h",
+        "s",
+        "sdg",
+        "t",
+        "tdg",
+        "rx",
+        "ry",
+        "rz",
+        "sx",
+        "sxdg",
+        "cz",
+        "cy",
+        "swap",
+        "ch",
+        "crx",
+        "cry",
+        "crz",
+        "cu1",
+        "cu3",
+        "cp",
+        "cswap",
+        "ccx",
+        "c3x",
+        "c3sqrtx",
+        "c4x",
+        "ccz",
+        "rxx",
+        "ryy",
+        "rzz",
+        "rzx",
+        "rccx",
+        "rc3x",
+        "ecr",
+        "iswap",
+        "dcx",
+        "xx_plus_yy",
+        "xx_minus_yy",
+        "r",
+        "prx",
+    }
+)
+_PHASED_RX = frozenset({"r", "prx"})
+_NON_CALL_OPS = frozenset(
+    {
+        "openqasm",
+        "include",
+        "qreg",
+        "creg",
+        "qubit",
+        "bit",
+        "barrier",
+        "measure",
+        "reset",
+        "delay",
+        "opaque",
+        "gate",
+        "if",
+    }
+)
+
+
+def _depth0_index(text: str, mark: str, start: int = 0) -> int:
+    paren = 0
+    brace = 0
+    quote = ""
+    index = start
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            index += 1
+            continue
+        if char == mark and paren == 0 and brace == 0:
+            return index
+        if char == "(":
+            paren += 1
+        elif char == ")" and paren > 0:
+            paren -= 1
+        elif char == "{":
+            brace += 1
+        elif char == "}" and brace > 0:
+            brace -= 1
+        index += 1
+    return -1
+
+
+def _matching_close(text: str, open_at: int) -> int:
+    open_ch = text[open_at]
+    close_ch = ")" if open_ch == "(" else "}"
+    depth = 0
+    quote = ""
+    for index in range(open_at, len(text)):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            continue
+        if char == open_ch:
+            depth += 1
+        elif char == close_ch:
+            depth -= 1
+            if depth == 0:
+                return index
+    return -1
+
+
+def _split_depth0_args(text: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    while True:
+        found = _depth0_index(text, ",", start)
+        if found < 0:
+            parts.append(text[start:])
+            break
+        parts.append(text[start:found])
+        start = found + 1
+    return parts
+
+
+def _gate_definition(statement: str) -> tuple[str, str] | None:
+    from znepro.selene import _statement_opcode
+
+    if _statement_opcode(statement) != "gate":
+        return None
+    text = statement.strip().rstrip(";").strip()
+    brace = _depth0_index(text, "{")
+    if brace < 0:
+        raise ValueError("gate declaration is missing a body")
+    header = text[len("gate") : brace].strip()
+    name = header.split("(", 1)[0].strip().split()[0].lower()
+    if not name:
+        raise ValueError("gate declaration is missing a name")
+    body = text[brace + 1 :]
+    if body.endswith("}"):
+        body = body[:-1]
+    return name, body
+
+
+def _callee_names(body: str) -> list[str]:
+    from znepro.selene import _drop_if_prefix, _split_qasm_statements, _statement_opcode
+
+    names: list[str] = []
+    for statement in _split_qasm_statements(body):
+        inner = _drop_if_prefix(statement)
+        opcode = _statement_opcode(inner)
+        if opcode and opcode not in _NON_CALL_OPS:
+            names.append(opcode)
+    return names
+
+
+def _check_phased_rx(statement: str) -> None:
+    from znepro.selene import _statement_opcode
+
+    code = statement.strip().rstrip(";").strip()
+    name = _statement_opcode(code)
+    open_paren = code.find("(")
+    close = _matching_close(code, open_paren) if open_paren >= 0 else -1
+    if open_paren < 0 or close < open_paren:
+        raise ValueError(f"{name} takes 2 angles and 1 qubit")
+    params = [part.strip() for part in _split_depth0_args(code[open_paren + 1 : close]) if part.strip()]
+    qubits = [part.strip() for part in _split_depth0_args(code[close + 1 :]) if part.strip()]
+    if len(params) != 2 or len(qubits) != 1:
+        raise ValueError(f"{name} takes 2 angles and 1 qubit")
+
+
+def _validate_uploaded_qasm(qasm: str) -> None:
+    """Reject a circuit body the server cannot parse, before any network upload."""
+    from znepro.selene import _drop_if_prefix, _split_qasm_statements, _statement_opcode
+
+    definitions: dict[str, list[str]] = {}
+    statements = _split_qasm_statements(qasm)
+    for statement in statements:
+        defined = _gate_definition(statement)
+        if defined is None:
+            continue
+        name, body = defined
+        definitions[name] = _callee_names(body)
+
+    def check_defined(name: str, stack: list[str]) -> None:
+        if name in _NATIVE_GATES:
+            return
+        if name not in definitions:
+            raise ValueError(f"undefined gate '{name}'")
+        if name in stack:
+            raise ValueError(f"gate '{name}' is defined in terms of itself")
+        stack.append(name)
+        for callee in definitions[name]:
+            check_defined(callee, stack)
+        stack.pop()
+
+    for name in definitions:
+        if name in _NATIVE_GATES:
+            for callee in definitions[name]:
+                check_defined(callee, [name])
+            continue
+        check_defined(name, [])
+
+    for statement in statements:
+        if _statement_opcode(statement) in _NON_CALL_OPS:
+            continue
+        inner = _drop_if_prefix(statement)
+        opcode = _statement_opcode(inner)
+        if not opcode or opcode in _NON_CALL_OPS:
+            continue
+        if opcode in _PHASED_RX:
+            _check_phased_rx(inner)
+        check_defined(opcode, [])
+
+
 def prepare_isa_qasm(
     source: Any,
     observable: Any = None,
@@ -394,6 +624,7 @@ def prepare_isa_qasm(
     """
     source_qasm = _circuit_to_qasm(source)
     qasm, physical = _core.compact_idle_qasm(source_qasm)
+    _validate_uploaded_qasm(qasm)
     physical_qubits = [int(qubit) for qubit in physical]
     identity = physical_qubits == list(range(len(physical_qubits)))
     layout_map = _layout_positions(layout)
@@ -694,6 +925,7 @@ def canonical_job_bytes(payload_json: str) -> bytes:
     qasm = document.get("qasm")
     if isinstance(qasm, str):
         document["qasm"] = canonicalize_qasm(qasm)
+        _validate_uploaded_qasm(document["qasm"])
     if not document.get("backend_name"):
         document["backend_name"] = "superconducting"
     text = json.dumps(document, separators=(",", ":"), sort_keys=True, allow_nan=False)
@@ -771,6 +1003,7 @@ _NUMERIC_RECEIPT_KEYS = (
     "raw_energy",
 )
 _TEXT_RECEIPT_KEYS = ("mitigation_method",)
+_PASSTHROUGH_RECEIPT_KEYS = ("gain_cap_reason", "mitigation_applied", "billing_mode")
 _BRIDGED_RECEIPT_KEYS = _NUMERIC_RECEIPT_KEYS + _TEXT_RECEIPT_KEYS
 
 
@@ -806,6 +1039,9 @@ class MitigationResult(dict):
     def _metrics_view(self) -> dict[str, Any]:
         raw_metrics = dict.get(self, "metrics")
         view: dict[str, Any] = dict(raw_metrics) if isinstance(raw_metrics, Mapping) else {}
+        for key in _PASSTHROUGH_RECEIPT_KEYS:
+            if key not in view and dict.__contains__(self, key):
+                view[key] = dict.get(self, key)
         for key in _BRIDGED_RECEIPT_KEYS:
             if view.get(key) is None and dict.get(self, key) is not None:
                 view[key] = dict.get(self, key)
@@ -916,6 +1152,9 @@ class MitigationResult(dict):
         for key in _BRIDGED_RECEIPT_KEYS:
             if key in metrics and metrics[key] is not None:
                 exported[key] = metrics[key]
+        for key in _PASSTHROUGH_RECEIPT_KEYS:
+            if key in metrics and key not in exported:
+                exported[key] = metrics[key]
         flag = self._calibration_flag()
         if flag is not None and exported.get("calibration_applied") is None:
             exported["calibration_applied"] = flag
@@ -973,12 +1212,57 @@ def _wallet_balance(document: Mapping[str, Any]) -> WalletBalance:
     )
 
 
+class ZNEProTaskFailed(RuntimeError):
+    """A sealed task finished in ``FAILED`` or ``TASK_FAILED``.
+
+    ``full_message`` is the service sentence with no client-side truncation.
+    ``code`` is the structured reason, such as ``QASM_PARSE_ERROR``.
+    """
+
+    def __init__(self, task_id: str, code: str | None, full_message: str) -> None:
+        self.task_id = str(task_id)
+        self.code = code if isinstance(code, str) and code else None
+        self.full_message = full_message
+        super().__init__(self.__str__())
+
+    def __str__(self) -> str:
+        label = self.code or "TASK_FAILED"
+        return f"ZNEPro task {self.task_id} failed ({label}): {self.full_message}"
+
+
+def _failure_text(document: Mapping[str, Any]) -> str:
+    for name in ("raw_error", "error_message", "error", "message"):
+        value = document.get(name)
+        if isinstance(value, str) and value.strip():
+            return value
+    kind = document.get("kind") or document.get("status")
+    if isinstance(kind, str) and kind.strip():
+        return kind
+    return "TASK_FAILED"
+
+
+def _failure_code(document: Mapping[str, Any]) -> str | None:
+    code = document.get("code")
+    if isinstance(code, str) and code.strip():
+        return code.strip()
+    kind = document.get("kind") or document.get("status")
+    if isinstance(kind, str) and kind.strip():
+        return kind.strip()
+    return None
+
+
+def _failure_exception(document: Mapping[str, Any]) -> ZNEProTaskFailed:
+    task_id = document.get("task_id")
+    task = task_id.strip() if isinstance(task_id, str) else ""
+    return ZNEProTaskFailed(task, _failure_code(document), _failure_text(document))
+
+
 def _raise_if_terminal_failure(document: Mapping[str, Any]) -> None:
-    status = str(document.get("status") or document.get("kind") or "").upper()
-    if status not in _TERMINAL_FAILURES:
+    status = str(document.get("status") or "").upper()
+    kind = str(document.get("kind") or "").upper()
+    if status not in _TERMINAL_FAILURES and kind not in _TERMINAL_FAILURES:
         return
-    message = document.get("error") or document.get("message") or status
-    raise RuntimeError(f"ZNEPro task failed: {message}")
+    raise _failure_exception(document)
 
 
 class ZNEProClient:
@@ -1364,8 +1648,9 @@ class ZNEProClient:
         commit = self.commit_ticket(task_id)
         commit_status = str(commit.get("status") or "").upper()
         if commit_status in _TERMINAL_FAILURES:
-            message = commit.get("error") or commit.get("message") or commit_status
-            raise RuntimeError(f"ZNEPro task failed: {message}")
+            if "task_id" not in commit:
+                commit = {**commit, "task_id": task_id}
+            raise _failure_exception(commit)
         return self.poll_ticket(
             task_id=task_id,
             output_presigned_url=download_url,
@@ -1499,6 +1784,7 @@ class ZNEProClient:
         kernel_args: tuple = (),
         shots: int | None = None,
         calibration: HardwareCalibration | None = None,
+        layout: Any = None,
         hardware_backend: str | None = "cudaq",
         backend_name: str | None = "cudaq",
         timeout_s: float | None = None,
@@ -1515,6 +1801,7 @@ class ZNEProClient:
             client=self,
             shots=shots,
             calibration=calibration,
+            layout=layout,
             hardware_backend=hardware_backend,
             backend_name=backend_name,
             timeout_s=timeout_s,
@@ -1572,6 +1859,7 @@ __all__ = [
     "PATH_DIRECT_WALLET",
     "WalletBalance",
     "ZNEProClient",
+    "ZNEProTaskFailed",
     "auto_extract_calibration",
     "build_neutral_atom_calibration",
     "canonical_job_bytes",

@@ -30,7 +30,8 @@ _GATE_2Q_S = 250e-9
 MIN_BILLED_SHOTS = 2000
 EMS_SHOT_CEILING = 4000
 EMS_MIN_TICKET = 100
-_QUBIT_INDEX = re.compile(r"q\[(\d+)\]")
+_NAMED_INDEX = re.compile(r"\b([A-Za-z_]\w*)\[(\d+)\]")
+_QREG_DECL = re.compile(r"^qreg\s+([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]", re.IGNORECASE)
 
 
 def _width_weight(active_qubits: int) -> float:
@@ -44,20 +45,142 @@ def _width_weight(active_qubits: int) -> float:
     return 1.0
 
 
+def _split_qasm_statements(text: str) -> list[str]:
+    """Split on ``;`` and ``}`` only outside braces, parentheses, quotes, and comments."""
+    statements: list[str] = []
+    buf: list[str] = []
+    brace = 0
+    paren = 0
+    quote = ""
+    line_comment = False
+    block_comment = False
+    index = 0
+    chars = text
+
+    def emit() -> None:
+        statement = "".join(buf).strip()
+        buf.clear()
+        if statement:
+            statements.append(statement)
+
+    while index < len(chars):
+        char = chars[index]
+        nxt = chars[index + 1] if index + 1 < len(chars) else ""
+        if line_comment:
+            if char == "\n":
+                line_comment = False
+            index += 1
+            continue
+        if block_comment:
+            if char == "*" and nxt == "/":
+                block_comment = False
+                index += 2
+                continue
+            index += 1
+            continue
+        if quote:
+            buf.append(char)
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char == "/" and nxt == "/" and brace == 0 and paren == 0:
+            line_comment = True
+            index += 2
+            continue
+        if char == "/" and nxt == "*":
+            block_comment = True
+            index += 2
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            buf.append(char)
+            index += 1
+            continue
+        if char == "{":
+            brace += 1
+            buf.append(char)
+            index += 1
+            continue
+        if char == "}":
+            if brace > 0:
+                brace -= 1
+            buf.append(char)
+            index += 1
+            if brace == 0 and paren == 0:
+                if index < len(chars) and chars[index] == ";":
+                    buf.append(";")
+                    index += 1
+                emit()
+            continue
+        if char == "(":
+            paren += 1
+            buf.append(char)
+            index += 1
+            continue
+        if char == ")":
+            if paren > 0:
+                paren -= 1
+            buf.append(char)
+            index += 1
+            continue
+        if char == ";" and brace == 0 and paren == 0:
+            buf.append(";")
+            index += 1
+            emit()
+            continue
+        if char == "\n" and brace == 0 and paren == 0:
+            index += 1
+            continue
+        buf.append(char)
+        index += 1
+    emit()
+    return statements
+
+
+def _statement_opcode(statement: str) -> str:
+    body = statement.strip().rstrip(";").strip()
+    head = body.split("(", 1)[0].strip()
+    return head.split(None, 1)[0].lower() if head else ""
+
+
 def _active_qubits_in_qasm(qasm: str) -> int:
     """Qubits named by a gate or a measurement. The ``qreg`` width is not a count."""
-    seen: set[int] = set()
-    for line in _strip_comments(qasm).splitlines():
-        body = line.strip().rstrip(";").strip()
-        if not body or body.startswith(
-            ("OPENQASM", "include", "#pragma", "qreg", "creg", "qubit[", "bit[", "barrier")
-        ):
+    try:
+        from znepro._core import canonicalize_qasm
+
+        text = canonicalize_qasm(qasm)
+    except (ValueError, OSError):
+        text = qasm
+    seen: set[tuple[str, int]] = set()
+    quantum: set[str] = set()
+    skipped = {
+        "openqasm",
+        "include",
+        "pragma",
+        "qreg",
+        "creg",
+        "qubit",
+        "bit",
+        "barrier",
+        "delay",
+        "gate",
+        "opaque",
+    }
+    statements = _split_qasm_statements(text)
+    for statement in statements:
+        declared = _QREG_DECL.match(statement.strip().rstrip(";").strip())
+        if declared is not None:
+            quantum.add(declared.group(1))
+    for statement in statements:
+        body = _drop_if_prefix(statement).strip().rstrip(";").strip()
+        if not body or _statement_opcode(body) in skipped:
             continue
-        head = body.split(None, 1)[0].lower()
-        if head in {"delay", "barrier"}:
-            continue
-        for match in _QUBIT_INDEX.finditer(body):
-            seen.add(int(match.group(1)))
+        for match in _NAMED_INDEX.finditer(body):
+            name = match.group(1)
+            if quantum and name not in quantum:
+                continue
+            seen.add((name, int(match.group(2))))
     return len(seen)
 
 
@@ -149,14 +272,23 @@ def sanitize_dynamic_qasm(qasm: str) -> str:
     if not isinstance(qasm, str):
         raise TypeError("qasm must be a string")
     kept: list[str] = []
-    for raw in _strip_comments(qasm).split(";"):
-        statement = _drop_if_prefix(raw)
+    for raw in _split_qasm_statements(qasm):
+        statement = _drop_if_prefix(raw).strip().rstrip(";").strip()
         if not statement or _RESET.match(statement):
+            continue
+        if _statement_opcode(statement) == "gate":
+            kept.append(statement if statement.endswith(";") or statement.endswith("}") else statement)
             continue
         kept.append(statement)
     if not kept:
         return ""
-    return "\n".join(f"{statement};" for statement in kept) + "\n"
+    lines = []
+    for statement in kept:
+        text = statement.strip()
+        if not text.endswith(";"):
+            text = f"{text};"
+        lines.append(text)
+    return "\n".join(lines) + "\n"
 
 
 def canonical_bit_order(bit_order: str) -> str:

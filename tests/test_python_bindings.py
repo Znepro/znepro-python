@@ -588,14 +588,14 @@ def test_submit_job_scopes_bearer_token_to_api_origin():
         if url.startswith("https://api.znepro.com/"):
             assert headers.get("authorization") == "Bearer test"
             assert headers.get("accept") == "application/json"
-            assert headers.get("user-agent") == "znepro-sdk/1.4.3"
+            assert headers.get("user-agent") == "znepro-sdk/1.4.4"
             assert "python-urllib" not in headers["user-agent"].lower()
             assert credential_names == ["authorization"]
         else:
             assert "cloudflarestorage.com" in url
             assert method in {"PUT", "GET"}
             assert credential_names == []
-            assert headers.get("user-agent") == "znepro-sdk/1.4.3"
+            assert headers.get("user-agent") == "znepro-sdk/1.4.4"
             assert "X-Amz-Signature" in url
     puts = [(headers, body) for method, url, headers, body in seen if method == "PUT"]
     assert len(puts) == 2
@@ -688,7 +688,8 @@ def _assert_braket_qasm(qasm: str) -> None:
     assert "cnot" not in qasm.lower()
     assert "stdgates" not in qasm
     assert "cx q[0], q[1];" in qasm
-    assert "measure q -> c;" in qasm
+    assert "measure q[0] -> c[0];" in qasm
+    assert "measure q[1] -> c[1];" in qasm
     gates = qasm_gates(qasm)
     ry = next(gate for gate in gates if gate[0] == "ry")
     cx = next(gate for gate in gates if gate[0] == "cx")
@@ -726,7 +727,7 @@ def test_openqasm3_braket_program_normalization():
             ).encode()
         if method == "PUT" and url == put_url:
             assert "authorization" not in lowered
-            assert lowered.get("user-agent") == "znepro-sdk/1.4.3"
+            assert lowered.get("user-agent") == "znepro-sdk/1.4.4"
             uploaded.append(json.loads(open_envelope(body, _TICKET_KEY))["qasm"])
             return 200, b""
         if method == "POST" and url.endswith("/api/v1/client/tasks/commit"):

@@ -64,6 +64,12 @@ def auto_extract_calibration(source: Any, layout: Any = None) -> HardwareCalibra
 
 Transport = Callable[[str, str, bytes | None, dict[str, str], float], tuple[int, bytes]]
 
+class ZNEProTaskFailed(RuntimeError):
+    task_id: str
+    code: str | None
+    full_message: str
+    def __init__(self, task_id: str, code: str | None, full_message: str) -> None: ...
+
 class ZNEProClient:
     base_url: str
     api_key: str | None

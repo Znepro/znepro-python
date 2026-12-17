@@ -81,7 +81,7 @@ pub struct CompactedQasm {
 /// A register that already uses every declared wire is returned unchanged.
 pub fn compact_idle_qasm(source: &str) -> Result<CompactedQasm, QasmError> {
     let canonical = canonicalize_qasm(source)?;
-    let lines: Vec<String> = canonical.lines().map(str::to_owned).collect();
+    let lines = split_statements(&canonical);
     let (quantum, _) = collect_registers(&lines);
     if quantum.len() != 1 {
         return Ok(CompactedQasm {
@@ -241,11 +241,125 @@ fn finish(source: &str, lines: &[String]) -> String {
     text
 }
 
+/// Statements end at `;` or a closing `}` only when braces, parentheses,
+/// quotes, and comments are all closed. A `gate ... { ... }` block stays one
+/// statement, so formal arguments inside the body are not circuit wires.
+fn split_statements(source: &str) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut index = 0;
+    let mut brace = 0i32;
+    let mut paren = 0i32;
+    let mut quote: Option<u8> = None;
+    let mut line_comment = false;
+    let mut block_comment = false;
+    let emit = |buf: &mut String, out: &mut Vec<String>| {
+        let trimmed = buf.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed.to_owned());
+        }
+        buf.clear();
+    };
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if line_comment {
+            if byte == b'\n' {
+                line_comment = false;
+            }
+            index += 1;
+            continue;
+        }
+        if block_comment {
+            if byte == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                index += 2;
+                block_comment = false;
+                continue;
+            }
+            index += 1;
+            continue;
+        }
+        if let Some(mark) = quote {
+            buf.push(byte as char);
+            if byte == mark {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') && brace == 0 && paren == 0 {
+            line_comment = true;
+            index += 2;
+            continue;
+        }
+        if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+            block_comment = true;
+            index += 2;
+            continue;
+        }
+        if byte == b'"' || byte == b'\'' {
+            quote = Some(byte);
+            buf.push(byte as char);
+            index += 1;
+            continue;
+        }
+        if byte == b'{' {
+            brace += 1;
+            buf.push('{');
+            index += 1;
+            continue;
+        }
+        if byte == b'}' {
+            if brace > 0 {
+                brace -= 1;
+            }
+            buf.push('}');
+            index += 1;
+            if brace == 0 && paren == 0 {
+                if bytes.get(index) == Some(&b';') {
+                    buf.push(';');
+                    index += 1;
+                }
+                emit(&mut buf, &mut out);
+            }
+            continue;
+        }
+        if byte == b'(' {
+            paren += 1;
+            buf.push('(');
+            index += 1;
+            continue;
+        }
+        if byte == b')' {
+            if paren > 0 {
+                paren -= 1;
+            }
+            buf.push(')');
+            index += 1;
+            continue;
+        }
+        if byte == b';' && brace == 0 && paren == 0 {
+            buf.push(';');
+            index += 1;
+            emit(&mut buf, &mut out);
+            continue;
+        }
+        if byte == b'\n' && brace == 0 && paren == 0 {
+            index += 1;
+            continue;
+        }
+        buf.push(byte as char);
+        index += 1;
+    }
+    emit(&mut buf, &mut out);
+    out
+}
+
 fn prepare_lines(source: &str) -> Result<Vec<String>, QasmError> {
     let mut lines = Vec::new();
     let mut oq3 = false;
     let mut has_qelib = false;
-    for raw in source.lines() {
+    for raw in split_statements(source) {
         let line = raw.trim_end_matches('\r');
         let code = statement_code(line);
         if code.is_empty() {
@@ -310,6 +424,19 @@ fn canonicalize_line(
     let code = statement_code(line);
     if code.is_empty() {
         return Ok(line.to_owned());
+    }
+    if opcode_name(code) == "gate" {
+        return Ok(line.trim().to_owned());
+    }
+    if opcode_name(code) == "if" {
+        if let Some(body) = conditioned_body(code) {
+            if is_whole_register_measure(body) {
+                if let Some(expanded) = rewrite_measure(body, quantum, classical)? {
+                    return Ok(expanded);
+                }
+            }
+        }
+        return Ok(line.trim().to_owned());
     }
     if let Some(measure) = rewrite_measure(code, quantum, classical)? {
         return Ok(measure);
@@ -418,9 +545,7 @@ fn rewrite_measure(
         if target.is_empty() || lhs.is_empty() {
             return Err(QasmError::Target(code.to_owned()));
         }
-        check_endpoint(target, quantum)?;
-        check_endpoint(lhs, classical)?;
-        return Ok(Some(format!("measure {target} -> {lhs};")));
+        return Ok(Some(finish_measure_pair(target, lhs, quantum, classical)?));
     }
     let Some(rest) = keyword_rest(code, "measure") else {
         return Ok(None);
@@ -435,12 +560,73 @@ fn rewrite_measure(
         if qubit.is_empty() || clbit.is_empty() {
             return Err(QasmError::Target(code.to_owned()));
         }
-        check_endpoint(qubit, quantum)?;
-        check_endpoint(clbit, classical)?;
-        return Ok(Some(format!("measure {qubit} -> {clbit};")));
+        return Ok(Some(finish_measure_pair(qubit, clbit, quantum, classical)?));
     }
     check_endpoint(rest, quantum)?;
     Ok(Some(format!("measure {rest};")))
+}
+
+fn conditioned_body(code: &str) -> Option<&str> {
+    let rest = keyword_rest(code, "if")?.trim_start();
+    if !rest.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0i32;
+    for (offset, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(rest[offset + ch.len_utf8()..].trim());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_whole_register_measure(code: &str) -> bool {
+    let code = code.trim().trim_end_matches(';').trim();
+    let Some(rest) = keyword_rest(code, "measure") else {
+        return false;
+    };
+    let Some((qubit, clbit)) = rest.split_once("->") else {
+        return false;
+    };
+    let qubit = qubit.trim();
+    let clbit = clbit.trim().trim_end_matches(';').trim();
+    !qubit.is_empty() && !clbit.is_empty() && split_index(qubit).is_none() && split_index(clbit).is_none()
+}
+
+fn finish_measure_pair(
+    qubit: &str,
+    clbit: &str,
+    quantum: &[QuantumReg],
+    classical: &[QuantumReg],
+) -> Result<String, QasmError> {
+    if split_index(qubit).is_none() && split_index(clbit).is_none() {
+        let qreg = quantum.iter().find(|item| item.name == qubit);
+        let creg = classical.iter().find(|item| item.name == clbit);
+        return match (qreg, creg) {
+        (Some(qreg), Some(creg)) if qreg.length == creg.length => {
+            let lines = (0..qreg.length)
+                .map(|index| format!("measure {}[{index}] -> {}[{index}];", qreg.name, creg.name))
+                .collect::<Vec<_>>();
+            Ok(lines.join("\n"))
+        }
+        (Some(_), Some(_)) => Err(QasmError::Target(format!(
+            "broadcast measure {qubit} -> {clbit} widths differ"
+        ))),
+        _ => Err(QasmError::Target(
+            "broadcast measure register is not declared".to_owned(),
+        )),
+    };
+    }
+    check_endpoint(qubit, quantum)?;
+    check_endpoint(clbit, classical)?;
+    Ok(format!("measure {qubit} -> {clbit};"))
 }
 
 fn check_endpoint(token: &str, registers: &[QuantumReg]) -> Result<(), QasmError> {
@@ -464,12 +650,7 @@ fn parse_gate_line(line: &str, registers: &[QuantumReg]) -> Result<Option<QasmGa
         return Ok(None);
     }
     let (call, args) = split_call(code);
-    let opcode = call
-        .split('(')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let opcode = opcode_name(call);
     if matches!(
         opcode.as_str(),
         "openqasm" | "include" | "qreg" | "creg" | "barrier" | "measure" | "reset" | "gate" | "if"
@@ -523,6 +704,23 @@ fn strip_comment(line: &str) -> &str {
 }
 
 fn split_call(statement: &str) -> (&str, &str) {
+    let statement = statement.trim();
+    if statement.find('(').is_some() {
+        let mut depth = 0i32;
+        for (offset, ch) in statement.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let end = offset + ch.len_utf8();
+                        return (statement[..end].trim(), statement[end..].trim());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     match statement.find(char::is_whitespace) {
         Some(pos) => (&statement[..pos], statement[pos + 1..].trim()),
         None => (statement, ""),
@@ -860,7 +1058,9 @@ c = measure q;
         assert!(!text.contains("bit["));
         assert!(!text.to_ascii_lowercase().contains("cnot"));
         assert!(text.contains("cx q[0], q[1];"));
-        assert!(text.contains("measure q -> c;"));
+        assert!(text.contains("measure q[0] -> c[0];"));
+        assert!(text.contains("measure q[1] -> c[1];"));
+        assert!(!text.contains("measure q -> c;"));
         assert!(!text.contains("stdgates"));
         assert!(!text.contains("OPENQASM 3"));
         assert_eq!(canonicalize_qasm(&text).expect("again"), text);
@@ -954,5 +1154,73 @@ c = measure q;
         assert_eq!(small.physical_qubits, vec![1, 4, 9, 16, 26]);
         assert!(small.qasm.contains("qreg q[5];"));
         assert!(small.qasm.contains("measure q[4] -> c[4];"));
+    }
+
+    #[test]
+    fn broadcast_measure_keeps_an_ungated_wire() {
+        let source = "\
+OPENQASM 2.0;
+qreg q[3];
+creg c[3];
+x q[0];
+ry(0.7) q[1];
+measure q -> c;
+";
+        let compacted = compact_idle_qasm(source).expect("broadcast");
+        assert_eq!(compacted.physical_qubits, vec![0, 1, 2]);
+        assert!(compacted.qasm.contains("measure q[2] -> c[2];"));
+        let again = canonicalize_qasm(&compacted.qasm).expect("again");
+        assert_eq!(again, compacted.qasm);
+        let mismatch = compact_idle_qasm("OPENQASM 2.0;\nqreg q[3];\ncreg c[2];\nmeasure q -> c;\n");
+        assert!(mismatch
+            .expect_err("widths")
+            .to_string()
+            .contains("widths differ"));
+        let missing = compact_idle_qasm("OPENQASM 2.0;\nqreg q[2];\nmeasure q -> c;\n");
+        assert!(missing
+            .expect_err("undeclared")
+            .to_string()
+            .contains("not declared"));
+        let conditional = canonicalize_qasm(
+            "OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nif(c==1) measure q -> c;\n",
+        )
+        .expect("if");
+        assert!(conditional.contains("measure q[0] -> c[0];"));
+        assert!(conditional.contains("measure q[1] -> c[1];"));
+        assert!(!conditional.to_ascii_lowercase().contains("if("));
+    }
+
+    #[test]
+    fn gate_body_formal_arguments_are_not_circuit_wires() {
+        let single = "\
+OPENQASM 2.0;
+qreg q[1];
+gate r(param0,param1) q0 { u(param0,-(pi/2) + param1,(pi/2) - param1) q0; }
+r(0.2, 0.4) q[0];
+";
+        let multi = "\
+OPENQASM 2.0;
+qreg q[1];
+gate r(param0,param1) q0 {
+u(param0,-(pi/2) + param1,(pi/2) - param1) q0;
+}
+r(0.2, 0.4) q[0];
+";
+        for source in [single, multi] {
+            let gates = qasm_gates(source).expect("gates");
+            assert_eq!(gates.len(), 1);
+            assert_eq!(gates[0].name, "r");
+            assert_eq!(gates[0].qubits[0].index, 0);
+            assert_eq!(gates[0].parameters.len(), 2);
+            let text = canonicalize_qasm(source).expect("text");
+            assert!(text.contains("q0"));
+            assert!(!text.contains("q0["));
+            let compacted = compact_idle_qasm(source).expect("compact");
+            assert_eq!(compacted.physical_qubits, vec![0]);
+        }
+        let prx = qasm_gates("OPENQASM 2.0;\nqreg q[1];\nprx(0.1, 0.2) q[0];\n").expect("prx");
+        assert_eq!(prx[0].name, "prx");
+        assert_eq!(prx[0].parameters.len(), 2);
+        assert_eq!(prx[0].qubits.len(), 1);
     }
 }

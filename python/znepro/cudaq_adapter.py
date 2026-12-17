@@ -145,7 +145,9 @@ def prepare_cudaq_qasm(source: str) -> str:
         text = text.rstrip() + "\n" + measures
     if not text.endswith("\n"):
         text += "\n"
-    return text
+    from znepro._core import canonicalize_qasm
+
+    return canonicalize_qasm(text)
 
 
 def qasm_from_cudaq(kernel_or_qasm: object, kernel_args: tuple = ()) -> str:
@@ -177,6 +179,7 @@ def mitigate_cudaq(
     api_key: str | None = None,
     shots: int | None = None,
     calibration: Any = None,
+    layout: Any = None,
     hardware_backend: str | None = "cudaq",
     backend_name: str | None = "cudaq",
     timeout_s: float | None = None,
@@ -205,6 +208,7 @@ def mitigate_cudaq(
         observables=None if len(labels) == 1 else labels,
         shots=int(shots),
         calibration=calibration,
+        layout=layout,
         hardware_backend=hardware_backend,
         backend_name=backend_name,
         bit_order="q0_left",
