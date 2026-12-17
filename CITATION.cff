@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "ZNEPro Python client"
+authors:
+  - name: "ZNEPro"
+    website: "https://www.znepro.com"
+version: 1.4.2
+date-released: 2026-12-16
+license: Apache-2.0
+repository-code: "https://github.com/Znepro/znepro-python"
+url: "https://www.znepro.com"
+keywords:
+  - quantum error mitigation
+  - zero-noise extrapolation
+  - qiskit
