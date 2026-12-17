@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from numbers import Integral
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -27,7 +28,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.4.2"
+__version__ = "1.4.3"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -377,16 +378,28 @@ def prepare_isa_qasm(
 
     ``observable`` may be an indexed Pauli (``Z0 Z1``), a dense Pauli, or a
     Qiskit ``SparsePauliOp``. Pass ``layout`` (``isa_circuit.layout`` or
-    ``layout[virtual] = physical``) with a logical observable. A device-width
-    observable, including ``observable.apply_layout(isa_circuit.layout)``, is
-    read from its physical indices. An observable that names an idle wire
-    raises ``ValueError``.
+    ``layout[q_log] = q_phys``) with a logical observable. That logical map is
+    applied whenever ``layout`` is set, including a permutation of ``0..k-1``.
+    Compaction then renumbers the physical wire onto ``0..m-1``. A register
+    that is already ``0..k-1`` keeps an identity compaction map, and the
+    logical map is still applied. ``submit_job`` consumes ``layout`` here and
+    passes ``layout=None`` into the payload builder so the map is not applied
+    twice.
+
+    A dense Pauli uses the histogram index: character ``i`` is logical qubit
+    ``i`` (``\"ZI\"`` places ``Z`` on logical ``q[0]``). Its length must equal
+    ``len(layout)``. A string whose length equals the declared register and
+    not ``len(layout)`` is already on physical wires. An observable that names
+    an idle wire raises ``ValueError``.
     """
-    qasm, physical = _core.compact_idle_qasm(_circuit_to_qasm(source))
+    source_qasm = _circuit_to_qasm(source)
+    qasm, physical = _core.compact_idle_qasm(source_qasm)
     physical_qubits = [int(qubit) for qubit in physical]
     identity = physical_qubits == list(range(len(physical_qubits)))
-    layout_map = None if identity else _layout_positions(layout)
-    declared = _declared_width(qasm if identity else _circuit_to_qasm(source))
+    layout_map = _layout_positions(layout)
+    declared = _declared_width(source_qasm)
+    if layout_map is not None:
+        _validate_layout_map(layout_map, declared, observable is not None or observables is not None)
     remapped_calibration = calibration
     if not identity and calibration is not None and physical_qubits:
         remapped_calibration = calibration.remap(logical_to_physical=physical_qubits)
@@ -486,6 +499,7 @@ def _is_coeff_token(token: str) -> bool:
 
 
 def _layout_positions(layout: Any) -> list[int] | None:
+    """Return ``layout[q_log] = q_phys``, including a permutation of ``0..k-1``."""
     if layout is None:
         return None
     if hasattr(layout, "final_index_layout"):
@@ -493,10 +507,35 @@ def _layout_positions(layout: Any) -> list[int] | None:
             mapped = layout.final_index_layout(filter_ancillas=True)
         except TypeError:
             mapped = layout.final_index_layout()
-        return [int(qubit) for qubit in mapped]
-    if isinstance(layout, (list, tuple)):
-        return [int(qubit) for qubit in layout]
-    raise ValueError("layout must be a Qiskit TranspileLayout or a list of physical qubit ids")
+        values = list(mapped)
+    elif isinstance(layout, (list, tuple)):
+        values = list(layout)
+    else:
+        raise ValueError("layout must be a Qiskit TranspileLayout or a list of physical qubit ids")
+    return [_layout_index(item) for item in values]
+
+
+def _layout_index(item: Any) -> int:
+    if isinstance(item, bool) or not isinstance(item, Integral):
+        raise ValueError(f"layout entry {item!r} is not an integer qubit index")
+    qubit = int(item)
+    if qubit < 0:
+        raise ValueError(f"layout entry {qubit} is negative")
+    return qubit
+
+
+def _validate_layout_map(layout: list[int], declared: int | None, has_observable: bool) -> None:
+    if has_observable and not layout:
+        raise ValueError("layout is empty")
+    if len(layout) != len(set(layout)):
+        raise ValueError("layout contains a duplicate physical qubit index")
+    if declared is None:
+        return
+    for qubit in layout:
+        if qubit >= declared:
+            raise ValueError(
+                f"layout physical qubit {qubit} is outside the circuit register of {declared} qubits"
+            )
 
 
 def _remap_observable(
@@ -507,7 +546,7 @@ def _remap_observable(
     identity: bool,
 ) -> tuple[str | None, list[tuple[str, float]]]:
     if _is_sparse_pauli(observable):
-        return _remap_sparse(observable, physical, layout, identity)
+        return _remap_sparse(observable, physical, layout, declared)
     text = str(observable).strip()
     if not text:
         return None, []
@@ -523,15 +562,14 @@ def _remap_sparse(
     observable: Any,
     physical: list[int],
     layout: list[int] | None,
-    identity: bool,
+    declared: int | None,
 ) -> tuple[str | None, list[tuple[str, float]]]:
     op = observable
     labels = [str(label) for label in op.paulis.to_labels()]
     coeffs = list(op.coeffs)
     if len(labels) != len(coeffs):
         raise ValueError("SparsePauliOp labels and coefficients do not match")
-    index = {qubit: slot for slot, qubit in enumerate(physical)}
-    virtual = layout is not None and not identity and getattr(op, "num_qubits", None) == len(layout)
+    virtual = _sparse_uses_logical_layout(op, layout, declared)
     terms: list[tuple[str, float]] = []
     for label, coeff in zip(labels, coeffs):
         pieces: list[str] = []
@@ -542,24 +580,68 @@ def _remap_sparse(
                 continue
             if letter not in {"X", "Y", "Z"}:
                 raise ValueError(f"observable Pauli letter {letter!r} is not I, X, Y, or Z")
-            physical_qubit = layout[qubit] if virtual else qubit
-            if identity:
-                if physical_qubit >= len(physical):
-                    raise ValueError(
-                        f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
-                    )
-                pieces.append(f"{letter}{physical_qubit}")
-                continue
-            if physical_qubit not in index:
-                raise ValueError(
-                    f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
-                )
-            pieces.append(f"{letter}{index[physical_qubit]}")
+            physical_qubit = layout[qubit] if virtual and layout is not None else qubit
+            slot = _compact_slot(physical_qubit, physical, declared)
+            pieces.append(f"{letter}{slot}")
         body = " ".join(pieces) if pieces else "I"
         number = complex(coeff).real
         terms.append((body, float(number)))
     primary = terms[0][0] if terms else None
     return primary, terms
+
+
+def _sparse_uses_logical_layout(op: Any, layout: list[int] | None, declared: int | None) -> bool:
+    """True when a SparsePauliOp is indexed by logical qubits of ``layout``."""
+    if layout is None:
+        return False
+    width = getattr(op, "num_qubits", None)
+    if width == len(layout):
+        return True
+    if declared is not None and width == declared and declared != len(layout):
+        return False
+    raise ValueError(f"SparsePauliOp width {width} does not match layout length {len(layout)}")
+
+
+def _compact_slot(physical_qubit: int, physical: list[int], declared: int | None) -> int:
+    """Map a physical wire through the compaction table. Identity stays in place."""
+    if declared is not None and physical_qubit >= declared:
+        raise ValueError(
+            f"observable physical qubit {physical_qubit} is outside the circuit register of {declared} qubits"
+        )
+    index = {qubit: slot for slot, qubit in enumerate(physical)}
+    slot = index.get(physical_qubit)
+    if slot is None:
+        raise ValueError(
+            f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
+        )
+    return slot
+
+
+def _remap_dense_word(
+    word: str,
+    physical: list[int],
+    layout: list[int] | None,
+    declared: int | None,
+) -> str:
+    """Rewrite one dense Pauli. Character ``i`` is qubit ``i``."""
+    if layout is not None and len(word) == len(layout):
+        pieces: list[str] = []
+        for logical, letter in enumerate(word):
+            if letter == "I":
+                continue
+            slot = _compact_slot(layout[logical], physical, declared)
+            pieces.append(f"{letter}{slot}")
+        return " ".join(pieces) if pieces else "I"
+    if layout is not None and not (declared is not None and len(word) == declared and declared != len(layout)):
+        raise ValueError(f"dense observable length {len(word)} does not match layout length {len(layout)}")
+    if declared is not None and len(word) == declared:
+        pieces = []
+        for qubit, letter in enumerate(word):
+            if letter == "I":
+                continue
+            pieces.append(f"{letter}{_compact_slot(qubit, physical, declared)}")
+        return " ".join(pieces) if pieces else "I"
+    return word
 
 
 def _remap_pauli_text(
@@ -569,27 +651,16 @@ def _remap_pauli_text(
     declared: int | None,
     identity: bool,
 ) -> str:
-    if identity or not physical:
+    # A dense ``0..k-1`` register still needs the logical map. Skip only when
+    # there is no layout to apply.
+    if layout is None and (identity or not physical):
         return text
     tokens = text.split()
     if len(tokens) == 1 and tokens[0] and all(ch.upper() in {"I", "X", "Y", "Z"} for ch in tokens[0]):
         word = tokens[0].upper()
-        if len(word) == len(physical):
+        if layout is None and len(word) == len(physical):
             return word
-        if declared is not None and len(word) == declared:
-            pieces: list[str] = []
-            index = {qubit: slot for slot, qubit in enumerate(physical)}
-            for qubit, letter in enumerate(word):
-                if letter == "I":
-                    continue
-                if qubit not in index:
-                    raise ValueError(
-                        f"observable references physical qubit {qubit}, which is idle in the transpiled circuit"
-                    )
-                pieces.append(f"{letter}{index[qubit]}")
-            return " ".join(pieces) if pieces else "I"
-        return text
-    index = {qubit: slot for slot, qubit in enumerate(physical)}
+        return _remap_dense_word(word, physical, layout, declared)
     pieces = []
     for token in text.replace("*", " ").split():
         if token == "*" or _is_coeff_token(token):
@@ -604,13 +675,9 @@ def _remap_pauli_text(
             physical_qubit = layout[virtual]
         else:
             physical_qubit = virtual
-        if physical_qubit not in index:
-            raise ValueError(
-                f"observable references physical qubit {physical_qubit}, which is idle in the transpiled circuit"
-            )
         if letter == "I":
             continue
-        pieces.append(f"{letter}{index[physical_qubit]}")
+        pieces.append(f"{letter}{_compact_slot(physical_qubit, physical, declared)}")
     return " ".join(pieces) if pieces else "I"
 
 
@@ -1085,7 +1152,7 @@ class ZNEProClient:
         qasm = prepared.qasm
         calibration = prepared.calibration
         identity = prepared.physical_qubits == list(range(len(prepared.physical_qubits)))
-        layout_map = None if identity else _layout_positions(layout)
+        layout_map = _layout_positions(layout)
         pauli = None
         if pauli_expectations is not None:
             pauli = {
@@ -1339,6 +1406,8 @@ class ZNEProClient:
             calibration=calibration,
         )
         ticket_observable = prepared.observable or (str(observable).strip() if observable is not None else "Z")
+        # layout was applied once above. Passing it again would permute an
+        # already remapped label a second time.
         payload = self.build_job_json(
             prepared.qasm,
             counts,
