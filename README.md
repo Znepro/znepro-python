@@ -1,9 +1,44 @@
-# ZNEPro SDK (`znepro` / `znepro-sdk`) 1.4.0
+# ZNEPro SDK (`znepro` / `znepro-sdk`)
 
-[![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qisk.it/e)
 [![PyPI](https://img.shields.io/pypi/v/znepro)](https://pypi.org/project/znepro/)
+[![Python](https://img.shields.io/pypi/pyversions/znepro)](https://pypi.org/project/znepro/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Znepro/znepro-python/blob/main/LICENSE)
+[![Qiskit Ecosystem](https://qisk.it/e-7b8f07f7)](https://qiskit.github.io/ecosystem/p/7b8f07f7/)
 [![Qiskit 2.x](https://img.shields.io/badge/Qiskit-2.x-6929c4)](https://qiskit.github.io/ecosystem/p/7b8f07f7/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Znepro/znepro-python/blob/main/examples/quickstart_colab.ipynb)
+
+## Quick start
+
+```bash
+pip install "znepro[qiskit]"
+export ZNEPRO_API_KEY=znepro_live_...
+```
+
+This is the IBM path from `examples/qiskit_ibm_quickstart.py`. The literal counts are already `q0_left`.
+
+```python
+import os
+
+from znepro import ZNEProClient, extract_from_qiskit
+from qiskit_ibm_runtime import QiskitRuntimeService
+
+service = QiskitRuntimeService()
+backend_name = os.environ.get("QISKIT_BACKEND", "ibm_fez")
+backend = service.backend(backend_name)
+calibration = extract_from_qiskit(backend, layout=None)
+client = ZNEProClient(api_key=os.environ["ZNEPRO_API_KEY"])
+result = client.submit_job(
+    qasm="OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nh q[0];\ncx q[0],q[1];\n",
+    counts={"00": 3100, "01": 400, "10": 350, "11": 150},
+    shots=4000,
+    observable="ZZ",
+    hardware_backend=backend_name,
+    calibration=calibration,
+)
+print(result.mitigated_expectation)
+```
+
+The sections below keep the install extras, the OpenQASM ticket, and the other adapters.
 
 Official open-source client and multi-platform hardware calibration extractor for the **ZNEPro** Quantum Error Mitigation (QEM) service. Project home: https://znepro.com — documentation: https://znepro.com/docs
 
@@ -82,7 +117,7 @@ sanitize_dynamic_qasm("if(m[0]==1) cx q[0],q[1];")
 
 ### Rust
 
-Add the crate path (or the published package) to your `Cargo.toml`. Dependencies are only `serde`, `serde_json`, and `thiserror`.
+Build the crate from source in this repo and add that path to your `Cargo.toml`. Dependencies are only `serde`, `serde_json`, and `thiserror`.
 
 ---
 
@@ -383,7 +418,7 @@ same = client.mitigate_cirq(circuit, result, observable="ZZIII", hardware_backen
 Five offline-capable suites exercise Production Engine `v0.2.0` through `znepro==1.2.0` on Guppy 1.3 and Selene. The recorded 8,000-shot receipts are in the benchmarks repository: [quantinuum_guppy_selene](https://github.com/Znepro/znepro-benchmarks/tree/main/quantinuum_guppy_selene).
 
 - **12-qubit TFIM depth sweep (`L = 2..8`).** Mean absolute error is **0.102** for ZNEPro at λ=1, against **0.144** for linear 3-scale ZNE, **0.607** for exponential 3-scale ZNE, and **0.198** raw. Mean H-series HQC is **8.45×** lower (**8.64×** at `L = 8`). At that depth the λ=3 and λ=5 folded circuits fall to **0.0955** and **0.0388**, so linear OLS is **0.3629** and the exponential intercept is **0.0196**, while ZNEPro returns **0.6072** against the ideal **0.5940**. A separate 16,000-shot run reduced the absolute error by **80.45%**.
-- **2-logical-qubit Steane `[[7,1,3]]` plus λ=1 residual mitigation.** Out-of-sample residual logical error at depth 5 falls by **56.55%** after syndrome post-selection: **0.2785** to **0.3989**, toward the ideal **0.4913**.
+- **2-logical-qubit Steane `[[7,1,3]]` plus λ=1 residual mitigation.** Out-of-sample residual logical error at depth 5 moves from 0.2785 to 0.3989, reducing the distance to the ideal 0.4913 by 56.55%.
 - **Jordan–Wigner H2 and dynamic `if` feedforward.** The 15-term energy error moves from **38.56 mHa** to **27.50 mHa**. Ten commuting Z terms on one ticket bill **8,100 EMS**. `sanitize_dynamic_qasm` keeps a mid-circuit conditional gate body.
 
 ## Repository layout

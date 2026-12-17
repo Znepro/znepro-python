@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.2
+
+- `estimate_ems` warns when the caller omits both `active_qubits` and `qasm`. That call used to assume the 25-qubit utility width (`w = 1.00`) without a warning. The package version is 1.4.2.
+
+## 1.4.1
+
+- `estimate_ems` quotes width-scaled EMS as `max(100, round(min(shots, 4000) * w(N_active)))`, so SDK quotes follow the live four-tier wallet.
+- README documents the 10,000 EMS cardless starter grant and adds a one-click Colab notebook.
+- Benchmark links point at the public benchmarks repository, and quickstart shot counts are aligned.
+
 ## 1.4.0
 
 - `mitigate_cirq` submits one Cirq histogram. Omitted `qubit_order` is `tuple(sorted(circuit.all_qubits()))`, shared by the OpenQASM export, the measurement bitstrings, and `extract_from_cirq`. Bit `i` is that qubit, so `ZZIII` is Z on qubits 0 and 1. An OpenQASM string plus a counts dict does not import Cirq.
