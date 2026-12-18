@@ -85,7 +85,7 @@ Subscribe to [ZNEPro Quantum Error Mitigation Platform](https://aws.amazon.com/m
 
 Returning subscribers sign in at [https://www.znepro.com/aws/login](https://www.znepro.com/aws/login) with the work email, the last 6 digits of the 12-digit AWS account ID, and an email one-time code. That session opens the **1x Mitigation Workbench** and the `znepro_live_...` key manager.
 
-AWS metered overage uses the unit `kilo_effective_shots`: **1 unit = 1,000 overage EMS**. A remainder under 1,000 EMS carries forward automatically. EMS is `G * S + M * 100`, where `S` is the submitted shot count, `G` is the number of qubit-wise commuting groups, and `M` is the number of Pauli terms. The minimum accepted `S` is 2,000. The meter does not add a circuit execution. Direct console accounts use the same EMS definition.
+AWS metered overage uses the unit `kilo_effective_shots`: **1 unit = 1,000 overage EMS**. A remainder under 1,000 EMS carries forward automatically. One ticket is `max(100, round(min(shots, 4000) * w(N_active)))` EMS, where `N_active` is the number of active qubits: `w = 0.05` for 1–6, `0.25` for 7–14, `0.50` for 15–24, and `1.00` for 25+. A calibration card and extra commuting observables on the same histogram add 0%. When the safety guard returns the raw expectation unchanged (`passthrough_guard`), completed tickets settle at `min(10, full_ems)` EMS, and failed tasks charge `0` EMS. Live tickets need at least 2,000 shots. The meter does not add a circuit execution. Direct console accounts use the same EMS definition.
 
 ## Installation
 
@@ -111,7 +111,8 @@ pip install "znepro[cudaq]"
 ```python
 from znepro import estimate_ems, sanitize_dynamic_qasm
 
-estimate_ems(8000, 10)  # 8100; commuting labels share one ticket fee
+estimate_ems(8000, 10)  # 1000 EMS; 10 is N_active (w = 0.25), and shots above 4,000 stay capped
+estimate_ems(8000, 10, n_observables=10)  # still 1000 EMS; extra commuting observables add 0%
 sanitize_dynamic_qasm("if(m[0]==1) cx q[0],q[1];")
 ```
 
@@ -420,7 +421,7 @@ Five offline-capable suites exercise Production Engine `v0.2.0` through `znepro=
 
 - **12-qubit TFIM depth sweep (`L = 2..8`).** Mean absolute error is **0.102** for ZNEPro at λ=1, against **0.144** for linear 3-scale ZNE, **0.607** for exponential 3-scale ZNE, and **0.198** raw. Mean H-series HQC is **8.45×** lower (**8.64×** at `L = 8`). At that depth the λ=3 and λ=5 folded circuits fall to **0.0955** and **0.0388**, so linear OLS is **0.3629** and the exponential intercept is **0.0196**, while ZNEPro returns **0.6072** against the ideal **0.5940**. A separate 16,000-shot run reduced the absolute error by **80.45%**.
 - **2-logical-qubit Steane `[[7,1,3]]` plus λ=1 residual mitigation.** Out-of-sample residual logical error at depth 5 moves from 0.2785 to 0.3989, reducing the distance to the ideal 0.4913 by 56.55%.
-- **Jordan–Wigner H2 and dynamic `if` feedforward.** The 15-term energy error moves from **38.56 mHa** to **27.50 mHa**. Ten commuting Z terms on one ticket bill **8,100 EMS**. `sanitize_dynamic_qasm` keeps a mid-circuit conditional gate body.
+- **Jordan–Wigner H2 and dynamic `if` feedforward.** The 15-term energy error moves from **38.56 mHa** to **27.50 mHa**. The ten commuting Z terms on that recorded receipt shared one ticket and were billed under the prior meter. `sanitize_dynamic_qasm` keeps a mid-circuit conditional gate body.
 
 ## Repository layout
 
