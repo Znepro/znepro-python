@@ -5,7 +5,7 @@ title: "ZNEPro Python client"
 authors:
   - name: "ZNEPro"
     website: "https://www.znepro.com"
-version: 1.4.3
+version: 1.4.5
 date-released: 2026-12-17
 license: Apache-2.0
 repository-code: "https://github.com/Znepro/znepro-python"

@@ -1,11 +1,25 @@
 # Changelog
 
+## 1.4.5
+
+- `extract_from_iqm(source, layout=None)` builds a calibration card from IQM quality-metric telemetry: asymmetric SSRO readout (`error_0_to_1` / `error_1_to_0`), `T1` / `T2`, PRX and CZ randomized-benchmarking fidelities, and 1Q / 2Q gate durations. It accepts a quality-metric set or wrapper dict, a JSON string, a metric-set object, or a client with `get_quality_metric_set` / `get_calibration_set`, without importing `iqm-client`. It is exported from `znepro`.
+- Time units follow the Qiskit card: `t1_us` / `t2_us` in microseconds and `gate_time_1q_ns` / `gate_time_2q_ns` in nanoseconds. An IQM `unit` of `s`, or a missing unit, is seconds; `ms`, `us` and `ns` are scaled. Readout duration is not stored.
+- Pass the wrapper dict that includes `qubit_names`. A bare `quality_metric_set` falls back to `QB{k} -> k - 1`, which cannot recover skipped physical labels.
+- `auto_extract_calibration` detects IQM sources and dispatches to `extract_from_iqm`. Documents nested under `calibration_snapshot`, and IBM properties wrapped as `format == "ibm_backend_properties"` with `properties`, are unwrapped by `auto_extract_calibration` and `extract_from_qiskit`. An unknown dict raises `ValueError` instead of returning an empty card.
+- A card extracted with an explicit `layout` records it in `applied_layout` (client-side only, not part of the wire card). Passing the same `layout` again in `prepare_isa_qasm` keeps the remapped card instead of returning `HardwareCalibration(qubits=0, edges=0)`. A different layout raises `ValueError`. A remap that matches no qubits on a non-empty card raises `ValueError`.
+
 ## 1.4.4
 
 - Whole-register `measure q -> c` and `if(<creg>==<int>) measure q -> c` expand to `measure q[i] -> c[i]` before idle-wire compaction. A measured wire with no gate stays active. Mismatched or undeclared registers raise `ValueError`.
 - `gate ... { ... }` blocks stay intact across compaction, so formal arguments are not rewritten as device wires. `r` and `prx` are recognized 1-qubit, 2-angle gates. An undefined gate raises `ValueError` before upload.
 - `ZNEProTaskFailed` carries `task_id`, `code`, and the untruncated `raw_error` (or `error_message`).
 - Receipts keep `gain_cap_reason`, `mitigation_applied`, and `billing_mode`.
+
+## 1.4.3
+
+- `prepare_isa_qasm` applies a `layout` (`layout[q_log] = q_phys`) whenever it is set, including a non-identity permutation of a dense `0..k-1` register. Indexed Paulis such as `Z0`, multi-term and dense Paulis, and `SparsePauliOp` are remapped through the layout and then renumbered by idle-wire compaction. `submit_job` applies the layout once, so the label is not permuted twice.
+- A dense Pauli indexed by logical qubits must have length `len(layout)`. A layout with a duplicate, negative, non-integer, or out-of-register physical index, or an empty layout with an observable, raises `ValueError`. `tests/test_layout_permutation.py` covers these cases.
+- README adds a short quick start near the top and PyPI, Python and license badges. `CITATION.cff` is added.
 
 ## 1.4.2
 

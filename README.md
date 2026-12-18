@@ -218,6 +218,7 @@ import znepro
 ibm_cal = znepro.extract_from_qiskit(backend, layout=[10, 11, 12])
 braket_cal = znepro.extract_from_braket(aws_device, layout=[0, 1, 2])
 cirq_cal = znepro.extract_from_cirq(cirq_metrics_dict, qubit_order=["(0, 0)", "(0, 1)"])
+iqm_cal = znepro.extract_from_iqm(iqm_quality_metrics, layout=[3, 4, 8])
 tket_cal = znepro.extract_from_pytket(quantinuum_backend.backend_info)
 rydberg_cal = znepro.build_neutral_atom_calibration(
     num_qubits=8,
