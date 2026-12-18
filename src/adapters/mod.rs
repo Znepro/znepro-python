@@ -75,12 +75,31 @@ pub(crate) fn parse_valued(node: &Value) -> Option<(f64, Option<&str>)> {
 pub(crate) fn apply_layout(
     mut calib: HardwareCalibration,
     layout: Option<&QubitLayout>,
-) -> HardwareCalibration {
+) -> Result<HardwareCalibration, ClientError> {
     calib.populate_defaults_from_medians();
     let calib = calib.sanitize();
+    let Some(layout) = layout else {
+        return Ok(calib);
+    };
+    let mut remapped = calib.remap_qubits(&layout.physical_to_logical());
+    if !calib.qubits.is_empty() && remapped.qubits.is_empty() {
+        return Err(ClientError::msg(
+            "layout matched no qubits on the calibration card",
+        ));
+    }
+    remapped.applied_layout = Some(recorded_layout(layout));
+    Ok(remapped)
+}
+
+/// `layout[logical] = physical`, in logical order.
+fn recorded_layout(layout: &QubitLayout) -> Vec<u32> {
     match layout {
-        Some(layout) => calib.remap_qubits(&layout.physical_to_logical()),
-        None => calib,
+        QubitLayout::LogicalToPhysical(list) => list.clone(),
+        QubitLayout::PhysicalToLogical(map) => {
+            let mut pairs: Vec<(u32, u32)> = map.iter().map(|(&physical, &logical)| (logical, physical)).collect();
+            pairs.sort_by_key(|(logical, _)| *logical);
+            pairs.into_iter().map(|(_, physical)| physical).collect()
+        }
     }
 }
 
@@ -89,6 +108,7 @@ pub fn auto_extract_calibration_json(
     raw: &Value,
     layout: Option<&QubitLayout>,
 ) -> Result<HardwareCalibration, ClientError> {
+    let raw = unwrap_calibration_snapshot(raw);
     if looks_like_iqm(raw) {
         return extract_from_iqm_json(raw, layout);
     }
@@ -105,6 +125,24 @@ pub fn auto_extract_calibration_json(
         return extract_from_cirq_json(raw, layout);
     }
     Err(ClientError::UnsupportedSchema)
+}
+
+pub(crate) fn unwrap_calibration_snapshot(raw: &Value) -> &Value {
+    let Some(inner) = raw.get("calibration_snapshot") else {
+        return raw;
+    };
+    if raw.get("format").is_some()
+        || raw.get("quality_metric_set").is_some()
+        || raw.get("observations").is_some()
+        || raw.get("gate_durations").is_some()
+        || raw.get("qubits").is_some()
+        || raw.get("gates").is_some()
+        || raw.get("qubit_properties").is_some()
+        || raw.get("operations").is_some()
+    {
+        return raw;
+    }
+    inner
 }
 
 fn looks_like_iqm(raw: &Value) -> bool {

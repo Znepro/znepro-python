@@ -169,6 +169,11 @@ pub struct HardwareCalibration {
     pub qubits: BTreeMap<u32, QubitCalibration>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edges: Vec<EdgeCalibration>,
+    /// Physical ids from an explicit extraction layout, `layout[logical] = physical`.
+    ///
+    /// This is client-side metadata. It is not part of the wire card.
+    #[serde(skip)]
+    pub applied_layout: Option<Vec<u32>>,
 }
 
 impl HardwareCalibration {
@@ -195,6 +200,7 @@ impl HardwareCalibration {
             default_gate_time_2q_ns: sanitize_positive(self.default_gate_time_2q_ns),
             qubits,
             edges,
+            applied_layout: self.applied_layout.clone(),
         }
     }
 
@@ -254,6 +260,7 @@ impl HardwareCalibration {
             default_gate_time_2q_ns: self.default_gate_time_2q_ns,
             qubits,
             edges,
+            applied_layout: None,
         }
         .sanitize()
     }

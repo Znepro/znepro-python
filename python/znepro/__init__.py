@@ -234,6 +234,10 @@ def extract_from_iqm(source: Any, layout: Any = None) -> HardwareCalibration:
     scaled before that conversion. Readout duration is not stored: the card
     has no readout-duration field, matching the Qiskit extractor's skipped
     ``measure`` channel.
+
+    Pass the wrapper dict that includes ``qubit_names``. A bare
+    ``quality_metric_set`` falls back to ``QB{k} -> k - 1``, which cannot
+    recover skipped physical labels such as a missing ``QB12`` or ``QB14``.
     """
     from znepro.iqm_adapter import iqm_source_to_document
 
@@ -340,10 +344,41 @@ def build_neutral_atom_calibration(
     )
 
 
+def _calibration_for_isa(
+    calibration: HardwareCalibration | None,
+    layout_map: list[int] | None,
+    physical_qubits: list[int],
+    identity: bool,
+) -> HardwareCalibration | None:
+    """Keep a card that was already extracted with this layout.
+
+    A second remap by device ids drops every logical row and used to return
+    ``HardwareCalibration(qubits=0, edges=0)``. The same layout is a no-op.
+    A different layout is an error. Any other remap that matches nothing on a
+    non-empty card is an error too.
+    """
+    if calibration is None:
+        return None
+    applied = getattr(calibration, "applied_layout", None)
+    if applied is not None and layout_map is not None:
+        recorded = tuple(int(qubit) for qubit in applied)
+        requested = tuple(layout_map)
+        if recorded == requested:
+            return calibration
+        raise ValueError(
+            "calibration card was already extracted with a different layout "
+            f"{list(recorded)}"
+        )
+    if not identity and physical_qubits:
+        return calibration.remap(logical_to_physical=physical_qubits)
+    return calibration
+
+
 def auto_extract_calibration(source: Any, layout: Any = None) -> HardwareCalibration:
     """Auto-detect the vendor schema and extract a calibration card."""
-    from znepro.iqm_adapter import is_iqm_calibration_source
+    from znepro.iqm_adapter import is_iqm_calibration_source, unwrap_calibration_snapshot
 
+    source = unwrap_calibration_snapshot(source)
     if is_iqm_calibration_source(source):
         return extract_from_iqm(source, layout=layout)
     if isinstance(source, str):
@@ -364,8 +399,15 @@ def auto_extract_calibration(source: Any, layout: Any = None) -> HardwareCalibra
             except Exception as exc:  # noqa: BLE001 - intentional probe cascade
                 errors.append(f"{converter.__name__}: {exc}")
         else:
-            raise TypeError("unable to auto-detect calibration source: " + "; ".join(errors))
-    return _core.auto_extract_calibration(text, **extract_layout_args(layout))
+            raise ValueError("calibration source did not match a supported format: " + "; ".join(errors))
+    try:
+        return _core.auto_extract_calibration(text, **extract_layout_args(layout))
+    except ValueError as exc:
+        if "unsupported calibration schema" in str(exc):
+            raise ValueError(
+                "calibration source did not match a supported format (Qiskit, IQM, Braket, Cirq, or Pytket)"
+            ) from exc
+        raise
 
 
 def _default_transport(
@@ -688,9 +730,7 @@ def prepare_isa_qasm(
     declared = _declared_width(source_qasm)
     if layout_map is not None:
         _validate_layout_map(layout_map, declared, observable is not None or observables is not None)
-    remapped_calibration = calibration
-    if not identity and calibration is not None and physical_qubits:
-        remapped_calibration = calibration.remap(logical_to_physical=physical_qubits)
+    remapped_calibration = _calibration_for_isa(calibration, layout_map, physical_qubits, identity)
     terms: list[tuple[str, float]] = []
     primary: str | None = None
     converted: list[str] | None = None

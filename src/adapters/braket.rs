@@ -302,5 +302,5 @@ pub fn extract_from_braket_json(
 
     calib.qubits = qubits;
     calib.edges = edges;
-    Ok(apply_layout(calib, layout))
+    apply_layout(calib, layout)
 }

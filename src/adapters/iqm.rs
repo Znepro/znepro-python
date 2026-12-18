@@ -99,6 +99,7 @@ pub fn extract_from_iqm_json(
     raw: &Value,
     layout: Option<&QubitLayout>,
 ) -> Result<HardwareCalibration, ClientError> {
+    let raw = crate::adapters::unwrap_calibration_snapshot(raw);
     let names = name_map(raw);
     let observations = collect_observations(raw);
     let mut qubits: BTreeMap<u32, QubitDraft> = BTreeMap::new();
@@ -110,7 +111,7 @@ pub fn extract_from_iqm_json(
     if let Some(layout) = layout {
         validate_layout(&calib, layout)?;
     }
-    Ok(apply_layout(calib, layout))
+    apply_layout(calib, layout)
 }
 
 fn finish(
@@ -151,6 +152,7 @@ fn finish(
         default_gate_time_2q_ns: None,
         qubits,
         edges: edge_rows,
+        applied_layout: None,
     }
 }
 

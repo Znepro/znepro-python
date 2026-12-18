@@ -95,6 +95,7 @@ pub fn build_neutral_atom_calibration(
         default_gate_time_2q_ns: g2,
         qubits,
         edges,
+        applied_layout: None,
     };
-    Ok(apply_layout(calib, layout))
+    apply_layout(calib, layout)
 }

@@ -29,6 +29,7 @@ PATH_CLIENT_TASK_COMMIT: str
 PATH_TASKS: str
 
 class HardwareCalibration:
+    applied_layout: list[int] | None
     def to_json(self, pretty: bool = False) -> str: ...
     def remap(
         self,

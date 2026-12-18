@@ -9,8 +9,41 @@ from typing import Any
 _CLIENT_ATTRS = ("iqm_client", "_iqm_client", "client", "_client")
 
 
+def unwrap_calibration_snapshot(source: Any) -> Any:
+    """Return the document nested under ``calibration_snapshot``, if that is all this is."""
+    if isinstance(source, str):
+        text = source.lstrip()
+        if not text.startswith(("{", "[")):
+            return source
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return source
+        unwrapped = unwrap_calibration_snapshot(parsed)
+        if unwrapped is parsed:
+            return source
+        return unwrapped
+    if isinstance(source, Mapping) and _is_snapshot_wrapper(source):
+        return unwrap_calibration_snapshot(source["calibration_snapshot"])
+    return source
+
+
+def _is_snapshot_wrapper(source: Mapping[str, Any]) -> bool:
+    if "calibration_snapshot" not in source:
+        return False
+    return not (
+        source.get("format") == "iqm_quality_metric_set"
+        or "quality_metric_set" in source
+        or "gate_durations" in source
+        or "qubits" in source
+        or "gates" in source
+        or _has_dut_observations(source)
+    )
+
+
 def is_iqm_calibration_source(source: Any) -> bool:
     """Return whether ``source`` is an IQM metric set, wrapper, or client."""
+    source = unwrap_calibration_snapshot(source)
     if isinstance(source, str):
         text = source.lstrip()
         if not text.startswith(("{", "[")):
@@ -33,6 +66,7 @@ def is_iqm_calibration_source(source: Any) -> bool:
 
 def iqm_source_to_document(source: Any) -> dict[str, Any]:
     """Return a JSON-ready quality-metric document."""
+    source = unwrap_calibration_snapshot(source)
     if isinstance(source, str):
         try:
             parsed = json.loads(source)

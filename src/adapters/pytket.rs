@@ -327,8 +327,9 @@ pub fn extract_from_pytket_json(
         }),
         qubits,
         edges,
+        applied_layout: None,
     };
-    Ok(apply_layout(calib, layout))
+    apply_layout(calib, layout)
 }
 
 fn is_two_qubit_gate(name: &str) -> bool {

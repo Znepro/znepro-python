@@ -368,3 +368,69 @@ def test_sparse_compaction_matches_qiskit_and_round_trips_into_the_job():
     assert "gate r(param0,param1) q0" in payload["qasm"]
     assert math.isclose(payload["hardware_calibration"]["qubits"]["0"]["t1_us"], 30.0, abs_tol=1e-9)
     assert math.isclose(payload["hardware_calibration"]["edges"][0]["gate_time_2q_ns"], 120.0, abs_tol=1e-6)
+
+
+_LAYOUT = [4, 3, 8]
+
+
+def _three_qubit_iqm() -> dict:
+    return {
+        "observations": [
+            _obs("characterization.model.QB4.t1_time", 30e-6, "s"),
+            _obs("characterization.model.QB5.t1_time", 40e-6, "s"),
+            _obs("characterization.model.QB9.t1_time", 50e-6, "s"),
+            _obs("metrics.irb.cz.slepian_crf.QB4__QB5.fidelity:par=d2", 0.99, "s"),
+            _obs("metrics.irb.cz.slepian_crf.QB5__QB9.fidelity:par=d2", 0.98, "s"),
+        ]
+    }
+
+
+def _three_qubit_qiskit() -> dict:
+    rows: list[list[dict]] = [[] for _ in range(9)]
+    for index, t1 in ((3, 30e-6), (4, 40e-6), (8, 50e-6)):
+        rows[index] = [{"name": "T1", "value": t1, "unit": "s"}]
+    return {
+        "qubits": rows,
+        "gates": [
+            {"gate": "cz", "qubits": [3, 4], "parameters": [{"name": "gate_error", "value": 0.01}]},
+            {"gate": "cz", "qubits": [4, 8], "parameters": [{"name": "gate_error", "value": 0.02}]},
+        ],
+    }
+
+
+def test_same_layout_twice_keeps_the_remapped_card():
+    from znepro import prepare_isa_qasm
+
+    iqm_card = extract_from_iqm(_three_qubit_iqm(), layout=_LAYOUT)
+    qiskit_card = extract_from_qiskit(_three_qubit_qiskit(), layout=_LAYOUT)
+    assert tuple(iqm_card.applied_layout) == tuple(_LAYOUT)
+    assert tuple(qiskit_card.applied_layout) == tuple(_LAYOUT)
+    assert "applied_layout" not in iqm_card.to_json()
+    for card in (iqm_card, qiskit_card):
+        prepared = prepare_isa_qasm(_GARNET, calibration=card, layout=_LAYOUT)
+        assert prepared.calibration.qubit_count() == 3
+        assert prepared.calibration.edge_count() == 2
+        assert tuple(prepared.calibration.applied_layout) == tuple(_LAYOUT)
+
+
+def test_mismatched_second_layout_and_empty_remap_raise():
+    from znepro import prepare_isa_qasm
+
+    card = extract_from_iqm(_three_qubit_iqm(), layout=_LAYOUT)
+    with pytest.raises(ValueError, match="already extracted with a different layout"):
+        prepare_isa_qasm(_GARNET, calibration=card, layout=[8, 3, 4])
+    physical = extract_from_iqm(_three_qubit_iqm())
+    assert physical.applied_layout is None
+    idle = "OPENQASM 2.0;\nqreg q[6];\ncreg c[1];\nh q[5];\nmeasure q[5] -> c[0];\n"
+    with pytest.raises(ValueError, match="matched no qubits"):
+        prepare_isa_qasm(idle, calibration=physical)
+
+
+def test_calibration_snapshot_wrapper_and_unknown_source():
+    snap = _three_qubit_iqm()
+    wrapped = {"calibration_snapshot": snap}
+    direct = json.loads(extract_from_iqm(snap).to_json())
+    assert _close(json.loads(extract_from_iqm(wrapped).to_json()), direct)
+    assert _close(json.loads(auto_extract_calibration(wrapped).to_json()), direct)
+    with pytest.raises(ValueError, match="did not match a supported format"):
+        auto_extract_calibration({"not_a_calibration": True})

@@ -304,6 +304,7 @@ pub fn extract_from_qiskit_json(
         default_gate_time_2q_ns: None,
         qubits,
         edges,
+        applied_layout: None,
     };
-    Ok(apply_layout(calib, layout))
+    apply_layout(calib, layout)
 }

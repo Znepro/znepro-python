@@ -80,9 +80,20 @@ impl PyHardwareCalibration {
     ) -> PyResult<Self> {
         let layout = layout_from_kwargs(logical_to_physical, physical_to_logical)
             .ok_or_else(|| PyValueError::new_err("remap requires a non-empty layout"))?;
-        Ok(Self::from_inner(
-            self.inner.remap_qubits(&layout.physical_to_logical()),
-        ))
+        let before = self.inner.qubits.len();
+        let remapped = self.inner.remap_qubits(&layout.physical_to_logical());
+        if before > 0 && remapped.qubits.is_empty() {
+            return Err(PyValueError::new_err(
+                "calibration remap matched no qubits on the calibration card",
+            ));
+        }
+        Ok(Self::from_inner(remapped))
+    }
+
+    /// Physical ids from the layout passed to extraction, or ``None``.
+    #[getter]
+    fn applied_layout(&self) -> Option<Vec<u32>> {
+        self.inner.applied_layout.clone()
     }
 
     /// Number of qubit rows present on the card.
