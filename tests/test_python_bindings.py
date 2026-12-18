@@ -802,3 +802,49 @@ def test_compiled_extension_binary_has_no_proprietary_tokens():
     retired = "/" + "v1" + "/" + "mitigate"
     assert retired not in init_src
     assert "/api/v1/client/tasks/init" in init_src
+
+
+def _ibm_properties() -> dict:
+    return {
+        "qubits": [
+            [{"name": "T1", "value": 50e-6, "unit": "s"}],
+            [{"name": "T1", "value": 40e-6, "unit": "s"}],
+        ],
+        "gates": [
+            {
+                "gate": "cx",
+                "qubits": [0, 1],
+                "parameters": [{"name": "gate_error", "value": 0.01}],
+            }
+        ],
+    }
+
+
+def test_job_calibration_snapshot_unwraps_ibm_properties():
+    job = {
+        "calibration_snapshot": {
+            "format": "ibm_backend_properties",
+            "properties": _ibm_properties(),
+        }
+    }
+    direct = json.loads(extract_from_qiskit(_ibm_properties()).to_json())
+    for card in (
+        auto_extract_calibration(job),
+        auto_extract_calibration(job["calibration_snapshot"]),
+        extract_from_qiskit(job["calibration_snapshot"]),
+    ):
+        assert card.qubit_count() == 2
+        assert card.edge_count() == 1
+        assert json.loads(card.to_json()) == direct
+
+
+def test_ibm_backend_properties_wrapper_unwraps_in_both_extractors():
+    wrapped = {"format": "ibm_backend_properties", "properties": _ibm_properties()}
+    direct = json.loads(extract_from_qiskit(_ibm_properties()).to_json())
+    assert json.loads(extract_from_qiskit(wrapped).to_json()) == direct
+    assert json.loads(auto_extract_calibration(wrapped).to_json()) == direct
+
+
+def test_extract_from_qiskit_rejects_unknown_dict():
+    with pytest.raises(ValueError, match="Qiskit qubits list"):
+        extract_from_qiskit({"not_a_calibration": True})

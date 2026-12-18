@@ -23,6 +23,7 @@ from znepro._bridge import (
     extract_layout_args,
     pytket_object_to_json,
     qiskit_object_to_json,
+    unwrap_qiskit_calibration,
 )
 from znepro._envelope import open_envelope, seal_envelope
 
@@ -284,11 +285,23 @@ def _iqm_layout_kwargs(layout: Any) -> dict[str, Any]:
 def extract_from_qiskit(source: Any, layout: Any = None) -> HardwareCalibration:
     """Extract a calibration card from a Qiskit backend / Target / JSON dump.
 
-    Histograms are separate from the card. Pass ``get_counts()`` to
-    :func:`counts_from_qiskit` so ``q[0]`` lands on ``bitstring[0]``.
+    A dict may nest backend properties under ``calibration_snapshot`` and
+    ``properties`` (``format == "ibm_backend_properties"``). Histograms are
+    separate from the card. Pass ``get_counts()`` to :func:`counts_from_qiskit`
+    so ``q[0]`` lands on ``bitstring[0]``.
     """
-    text = qiskit_object_to_json(source)
-    return _core.extract_from_qiskit(text, **extract_layout_args(layout))
+    unwrapped = unwrap_qiskit_calibration(source)
+    dict_input = isinstance(source, Mapping) or isinstance(unwrapped, Mapping)
+    try:
+        text = qiskit_object_to_json(unwrapped)
+    except TypeError as exc:
+        if dict_input:
+            raise ValueError("calibration source did not contain a Qiskit qubits list") from exc
+        raise
+    card = _core.extract_from_qiskit(text, **extract_layout_args(layout))
+    if dict_input and card.qubit_count() == 0 and card.edge_count() == 0:
+        raise ValueError("calibration source did not contain a Qiskit qubits list")
+    return card
 
 
 def extract_from_braket(source: Any, layout: Any = None) -> HardwareCalibration:
@@ -376,9 +389,9 @@ def _calibration_for_isa(
 
 def auto_extract_calibration(source: Any, layout: Any = None) -> HardwareCalibration:
     """Auto-detect the vendor schema and extract a calibration card."""
-    from znepro.iqm_adapter import is_iqm_calibration_source, unwrap_calibration_snapshot
+    from znepro.iqm_adapter import is_iqm_calibration_source
 
-    source = unwrap_calibration_snapshot(source)
+    source = unwrap_qiskit_calibration(source)
     if is_iqm_calibration_source(source):
         return extract_from_iqm(source, layout=layout)
     if isinstance(source, str):

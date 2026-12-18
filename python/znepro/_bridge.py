@@ -168,8 +168,94 @@ def _qubit_property_rows(source: Any, target: Any) -> list[Any]:
         return []
 
 
+def unwrap_qiskit_calibration(source: Any) -> Any:
+    """Return IBM properties nested under ``calibration_snapshot`` and/or ``properties``."""
+    current = source
+    for _ in range(4):
+        mapping = _json_object(current)
+        if mapping is None:
+            return current
+        inner = _peel_qiskit_wrapper(mapping)
+        if inner is None:
+            return current
+        current = inner
+    return current
+
+
+def _json_object(source: Any) -> Mapping[str, Any] | None:
+    if isinstance(source, str):
+        text = source.lstrip()
+        if not text.startswith("{"):
+            return None
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, Mapping) else None
+    if isinstance(source, Mapping):
+        return source
+    return None
+
+
+def _peel_qiskit_wrapper(source: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    if _has_qiskit_body(source) or _has_iqm_body(source):
+        return None
+    snapshot = source.get("calibration_snapshot")
+    if isinstance(snapshot, Mapping) and not _snapshot_blocked(source):
+        return snapshot
+    properties = source.get("properties")
+    if isinstance(properties, Mapping) and (
+        source.get("format") == "ibm_backend_properties" or _has_qiskit_body(properties)
+    ):
+        return properties
+    return None
+
+
+def _snapshot_blocked(source: Mapping[str, Any]) -> bool:
+    observations = source.get("observations")
+    has_dut = isinstance(observations, list) and any(
+        isinstance(row, Mapping) and "dut_field" in row for row in observations
+    )
+    return bool(
+        source.get("format") is not None
+        or "quality_metric_set" in source
+        or "gate_durations" in source
+        or "qubits" in source
+        or "gates" in source
+        or "qubit_properties" in source
+        or "operations" in source
+        or has_dut
+    )
+
+
+def _has_qiskit_body(source: Mapping[str, Any]) -> bool:
+    qubits = source.get("qubits")
+    if isinstance(qubits, list) and any(isinstance(row, list) and row for row in qubits):
+        return True
+    gates = source.get("gates")
+    if isinstance(gates, list) and bool(gates):
+        return True
+    rows = source.get("qubit_properties")
+    if isinstance(rows, list) and bool(rows):
+        return True
+    operations = source.get("operations")
+    return isinstance(operations, Mapping) and bool(operations)
+
+
+def _has_iqm_body(source: Mapping[str, Any]) -> bool:
+    if source.get("format") == "iqm_quality_metric_set":
+        return True
+    if "quality_metric_set" in source or "gate_durations" in source:
+        return True
+    observations = source.get("observations")
+    return isinstance(observations, list) and any(
+        isinstance(row, Mapping) and "dut_field" in row for row in observations
+    )
+
+
 def qiskit_object_to_json(source: Any) -> str:
     """Serialize Qiskit BackendV2 / Target / BackendProperties-like objects."""
+    source = unwrap_qiskit_calibration(source)
     source = _loads_if_str(source)
     if isinstance(source, str):
         return source

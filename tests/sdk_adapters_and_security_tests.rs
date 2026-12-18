@@ -417,6 +417,21 @@ fn test_auto_detect_and_uncalibrated_payload_omits_calibration_key() {
         "gates": []
     });
     let _ = auto_extract_calibration_json(&qiskit, None).expect("auto-qiskit");
+    let nested = json!({
+        "calibration_snapshot": {
+            "format": "ibm_backend_properties",
+            "properties": {
+                "qubits": [[{"name": "T1", "unit": "us", "value": 10.0}]],
+                "gates": [{
+                    "gate": "cx",
+                    "qubits": [0, 0],
+                    "parameters": [{"name": "gate_error", "value": 0.01}]
+                }]
+            }
+        }
+    });
+    let nested_card = auto_extract_calibration_json(&nested, None).expect("nested ibm properties");
+    assert_eq!(nested_card.qubits.len(), 1);
 
     let mut bare_counts = BTreeMap::new();
     bare_counts.insert("0".to_owned(), 3900);

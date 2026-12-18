@@ -128,10 +128,34 @@ pub fn auto_extract_calibration_json(
 }
 
 pub(crate) fn unwrap_calibration_snapshot(raw: &Value) -> &Value {
-    let Some(inner) = raw.get("calibration_snapshot") else {
+    let mut current = raw;
+    for _ in 0..4 {
+        let next = peel_calibration_wrapper(current);
+        if std::ptr::eq(next, current) {
+            break;
+        }
+        current = next;
+    }
+    current
+}
+
+fn peel_calibration_wrapper(raw: &Value) -> &Value {
+    if looks_like_iqm(raw) || looks_like_qiskit(raw) {
         return raw;
-    };
-    if raw.get("format").is_some()
+    }
+    if let Some(inner) = raw.get("calibration_snapshot").filter(|value| value.is_object()) {
+        if !snapshot_blocked(raw) {
+            return inner;
+        }
+    }
+    if let Some(inner) = qiskit_properties_body(raw) {
+        return inner;
+    }
+    raw
+}
+
+fn snapshot_blocked(raw: &Value) -> bool {
+    raw.get("format").is_some()
         || raw.get("quality_metric_set").is_some()
         || raw.get("observations").is_some()
         || raw.get("gate_durations").is_some()
@@ -139,10 +163,19 @@ pub(crate) fn unwrap_calibration_snapshot(raw: &Value) -> &Value {
         || raw.get("gates").is_some()
         || raw.get("qubit_properties").is_some()
         || raw.get("operations").is_some()
-    {
-        return raw;
+}
+
+fn qiskit_properties_body(raw: &Value) -> Option<&Value> {
+    let inner = raw.get("properties")?;
+    if !inner.is_object() {
+        return None;
     }
-    inner
+    let ibm = raw.get("format").and_then(Value::as_str) == Some("ibm_backend_properties");
+    if ibm || looks_like_qiskit(inner) {
+        Some(inner)
+    } else {
+        None
+    }
 }
 
 fn looks_like_iqm(raw: &Value) -> bool {

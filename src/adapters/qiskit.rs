@@ -114,6 +114,7 @@ pub fn extract_from_qiskit_json(
     raw: &Value,
     layout: Option<&QubitLayout>,
 ) -> Result<HardwareCalibration, ClientError> {
+    let raw = crate::adapters::unwrap_calibration_snapshot(raw);
     let mut qubits: BTreeMap<u32, QubitCalibration> = BTreeMap::new();
     let mut edges: Vec<EdgeCalibration> = Vec::new();
 
