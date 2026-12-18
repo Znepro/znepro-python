@@ -28,7 +28,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.4.4"
+__version__ = "1.4.5"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -224,6 +224,59 @@ def _normalize_payload_bit_order(payload_json: str, bit_order: BitOrder) -> str:
     return json.dumps(document)
 
 
+def extract_from_iqm(source: Any, layout: Any = None) -> HardwareCalibration:
+    """Extract a calibration card from an IQM quality-metric set or client.
+
+    Times follow the Qiskit card: ``T1`` / ``T2`` are microseconds
+    (``t1_us`` / ``t2_us``) and 1Q / 2Q gate durations are nanoseconds
+    (``gate_time_1q_ns`` / ``gate_time_2q_ns``). An IQM ``unit`` of ``s``
+    (or a missing unit) is seconds; ``ms``, ``us`` / ``µs``, and ``ns`` are
+    scaled before that conversion. Readout duration is not stored: the card
+    has no readout-duration field, matching the Qiskit extractor's skipped
+    ``measure`` channel.
+    """
+    from znepro.iqm_adapter import iqm_source_to_document
+
+    document = iqm_source_to_document(source)
+    text = json.dumps(document, separators=(",", ":"), allow_nan=False)
+    return _core.extract_from_iqm(text, **_iqm_layout_kwargs(layout))
+
+
+def _iqm_layout_kwargs(layout: Any) -> dict[str, Any]:
+    """Validate a layout the same way ``prepare_isa_qasm`` validates one."""
+    if layout is None:
+        return {}
+    if isinstance(layout, (str, bytes)):
+        raise TypeError("unsupported layout object")
+    if isinstance(layout, Sequence) and not isinstance(layout, (str, bytes)):
+        if len(layout) == 0:
+            raise ValueError("layout is empty")
+        positions = [_layout_index(item) for item in layout]
+        if len(positions) != len(set(positions)):
+            raise ValueError("layout contains a duplicate physical qubit index")
+        return {"logical_to_physical": positions}
+    args = extract_layout_args(layout)
+    positions = args.get("logical_to_physical")
+    if positions is not None:
+        if len(positions) == 0:
+            raise ValueError("layout is empty")
+        cleaned = [_layout_index(item) for item in positions]
+        if len(cleaned) != len(set(cleaned)):
+            raise ValueError("layout contains a duplicate physical qubit index")
+        return {"logical_to_physical": cleaned}
+    mapping = args.get("physical_to_logical") or {}
+    if not mapping:
+        raise ValueError("layout is empty")
+    cleaned_map: dict[int, int] = {}
+    for key, value in mapping.items():
+        physical = _layout_index(key)
+        logical = _layout_index(value)
+        if physical in cleaned_map:
+            raise ValueError("layout contains a duplicate physical qubit index")
+        cleaned_map[physical] = logical
+    return {"physical_to_logical": cleaned_map}
+
+
 def extract_from_qiskit(source: Any, layout: Any = None) -> HardwareCalibration:
     """Extract a calibration card from a Qiskit backend / Target / JSON dump.
 
@@ -289,6 +342,10 @@ def build_neutral_atom_calibration(
 
 def auto_extract_calibration(source: Any, layout: Any = None) -> HardwareCalibration:
     """Auto-detect the vendor schema and extract a calibration card."""
+    from znepro.iqm_adapter import is_iqm_calibration_source
+
+    if is_iqm_calibration_source(source):
+        return extract_from_iqm(source, layout=layout)
     if isinstance(source, str):
         text = source
     elif isinstance(source, Mapping):
@@ -1872,6 +1929,7 @@ __all__ = [
     "qasm_gates",
     "extract_from_braket",
     "extract_from_cirq",
+    "extract_from_iqm",
     "extract_from_pytket",
     "extract_from_qiskit",
     "estimate_ems",

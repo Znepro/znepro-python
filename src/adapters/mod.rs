@@ -2,12 +2,14 @@
 
 mod braket;
 mod cirq;
+mod iqm;
 mod neutral_atom;
 mod pytket;
 mod qiskit;
 
 pub use braket::extract_from_braket_json;
 pub use cirq::{extract_from_cirq_json, extract_from_cirq_json_with_order};
+pub use iqm::extract_from_iqm_json;
 pub use neutral_atom::{build_neutral_atom_calibration, NeutralAtomConfig};
 pub use pytket::extract_from_pytket_json;
 pub use qiskit::extract_from_qiskit_json;
@@ -87,6 +89,9 @@ pub fn auto_extract_calibration_json(
     raw: &Value,
     layout: Option<&QubitLayout>,
 ) -> Result<HardwareCalibration, ClientError> {
+    if looks_like_iqm(raw) {
+        return extract_from_iqm_json(raw, layout);
+    }
     if looks_like_qiskit(raw) {
         return extract_from_qiskit_json(raw, layout);
     }
@@ -100,6 +105,18 @@ pub fn auto_extract_calibration_json(
         return extract_from_cirq_json(raw, layout);
     }
     Err(ClientError::UnsupportedSchema)
+}
+
+fn looks_like_iqm(raw: &Value) -> bool {
+    if raw.get("format").and_then(Value::as_str) == Some("iqm_quality_metric_set") {
+        return true;
+    }
+    if raw.get("quality_metric_set").is_some() || raw.get("gate_durations").is_some() {
+        return true;
+    }
+    raw.get("observations")
+        .and_then(Value::as_array)
+        .is_some_and(|rows| rows.iter().any(|row| row.get("dut_field").is_some()))
 }
 
 fn looks_like_qiskit(raw: &Value) -> bool {

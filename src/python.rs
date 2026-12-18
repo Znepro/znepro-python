@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use crate::adapters::{
     auto_extract_calibration_json, build_neutral_atom_calibration, extract_from_braket_json,
-    extract_from_cirq_json_with_order, extract_from_pytket_json, extract_from_qiskit_json,
-    NeutralAtomConfig,
+    extract_from_cirq_json_with_order, extract_from_iqm_json, extract_from_pytket_json,
+    extract_from_qiskit_json, NeutralAtomConfig,
 };
 use crate::client::ZneproJobRequest;
 use crate::layout::QubitLayout;
@@ -114,6 +114,19 @@ fn py_extract_qiskit(
     let value = parse_json(json_payload)?;
     let layout = layout_from_kwargs(logical_to_physical, physical_to_logical);
     let calib = extract_from_qiskit_json(&value, layout.as_ref()).map_err(client_err)?;
+    Ok(PyHardwareCalibration::from_inner(calib))
+}
+
+#[pyfunction]
+#[pyo3(name = "extract_from_iqm", signature = (json_payload, *, logical_to_physical=None, physical_to_logical=None))]
+fn py_extract_iqm(
+    json_payload: &str,
+    logical_to_physical: Option<Vec<u32>>,
+    physical_to_logical: Option<BTreeMap<u32, u32>>,
+) -> PyResult<PyHardwareCalibration> {
+    let value = parse_json(json_payload)?;
+    let layout = layout_from_kwargs(logical_to_physical, physical_to_logical);
+    let calib = extract_from_iqm_json(&value, layout.as_ref()).map_err(client_err)?;
     Ok(PyHardwareCalibration::from_inner(calib))
 }
 
@@ -324,6 +337,7 @@ fn py_build_multi_scale_job_json(
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyHardwareCalibration>()?;
     m.add_function(wrap_pyfunction!(py_extract_qiskit, m)?)?;
+    m.add_function(wrap_pyfunction!(py_extract_iqm, m)?)?;
     m.add_function(wrap_pyfunction!(py_extract_braket, m)?)?;
     m.add_function(wrap_pyfunction!(py_extract_cirq, m)?)?;
     m.add_function(wrap_pyfunction!(py_extract_pytket, m)?)?;

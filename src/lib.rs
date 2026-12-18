@@ -20,8 +20,8 @@ pub mod python;
 
 pub use adapters::{
     auto_extract_calibration_json, build_neutral_atom_calibration, extract_from_braket_json,
-    extract_from_cirq_json, extract_from_cirq_json_with_order, extract_from_pytket_json,
-    extract_from_qiskit_json, NeutralAtomConfig,
+    extract_from_cirq_json, extract_from_cirq_json_with_order, extract_from_iqm_json,
+    extract_from_pytket_json, extract_from_qiskit_json, NeutralAtomConfig,
 };
 pub use client::{
     HardwareScalePoint, R2JobStatusResponse, R2TicketCommitRequest, R2TicketCommitResponse,
