@@ -387,7 +387,7 @@ fn py_qasm_gates(qasm: &str) -> PyResult<Vec<(String, Vec<u32>, Vec<f64>)>> {
         .map(|gate| {
             (
                 gate.name,
-                gate.qubits.into_iter().map(|qubit| qubit.index).collect(),
+                gate.qubits.into_iter().map(|qubit| qubit.global).collect(),
                 gate.parameters,
             )
         })

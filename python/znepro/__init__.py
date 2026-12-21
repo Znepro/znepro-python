@@ -29,7 +29,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.4.5"
+__version__ = "1.4.6"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -798,6 +798,9 @@ def _circuit_to_qasm(source: Any) -> str:
 
 
 def _declared_width(qasm: str) -> int | None:
+    """Total quantum wires in declaration order, across every quantum register."""
+    total = 0
+    found = False
     for line in qasm.splitlines():
         code = line.split("//", 1)[0].strip().rstrip(";").strip()
         parts = code.split()
@@ -805,10 +808,11 @@ def _declared_width(qasm: str) -> int | None:
             _name, _, size = parts[1].partition("[")
             if size.endswith("]"):
                 try:
-                    return int(size[:-1])
+                    total += int(size[:-1])
+                    found = True
                 except ValueError:
                     return None
-    return None
+    return total if found else None
 
 
 def _compact_unpacked_payload(payload: str, observable: str) -> tuple[str, str]:
@@ -1137,7 +1141,11 @@ class MitigationResult(dict):
 
     ``raw_expectation`` reads ``raw_expectation``, then
     ``unmitigated_expectation``, then ``raw_hardware_expectation``.
-    ``joint_terms`` is the per-Pauli mitigated expectation.
+    ``std_error`` reads ``std_error``, then ``propagated_std_error``, from
+    ``metrics`` or the top level. ``mitigation_applied`` and ``billing_mode``
+    follow the same two places. ``joint_terms`` is the per-Pauli mitigated
+    expectation. The stored rows keep ``gain_capped``, ``gain_cap_reason``,
+    and ``propagated_std_error``.
     ``mitigated_energy`` is the service total and is not multiplied by a
     caller Hamiltonian. Use :meth:`compute_weighted_energy` for that sum.
     """
@@ -1160,6 +1168,12 @@ class MitigationResult(dict):
                 if view.get(alias) is not None:
                     view["raw_expectation"] = view[alias]
                     break
+        if view.get("std_error") is None:
+            propagated = view.get("propagated_std_error")
+            if propagated is None and dict.__contains__(self, "propagated_std_error"):
+                propagated = dict.get(self, "propagated_std_error")
+            if propagated is not None:
+                view["std_error"] = propagated
         for key in _NUMERIC_RECEIPT_KEYS:
             if view.get(key) is not None:
                 view[key] = _optional_float(view[key])
@@ -1198,6 +1212,20 @@ class MitigationResult(dict):
         return self._metrics_view().get("std_error")
 
     @property
+    def mitigation_applied(self) -> bool | None:
+        value = self._metrics_view().get("mitigation_applied")
+        if isinstance(value, bool):
+            return value
+        return None
+
+    @property
+    def billing_mode(self) -> str | None:
+        value = self._metrics_view().get("billing_mode")
+        if isinstance(value, str) and value.strip():
+            return value
+        return None
+
+    @property
     def joint_terms(self) -> dict[str, float]:
         return _joint_expectations(dict.get(self, "joint_terms"))
 
@@ -1231,6 +1259,13 @@ class MitigationResult(dict):
             if flag is None:
                 return dict.__getitem__(self, key)
             return flag
+        if key in _PASSTHROUGH_RECEIPT_KEYS:
+            view = self._metrics_view()
+            if key not in view or view[key] is None:
+                if dict.__contains__(self, key):
+                    return dict.__getitem__(self, key)
+                raise KeyError(key)
+            return view[key]
         if key in _BRIDGED_RECEIPT_KEYS:
             view = self._metrics_view()
             if key not in view or view[key] is None:

@@ -23,6 +23,8 @@ pub struct QasmGate {
 pub struct QubitRef {
     pub register: String,
     pub index: u32,
+    /// Flat index: declaration offset plus the local register index.
+    pub global: u32,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -36,6 +38,7 @@ pub enum QasmError {
 struct QuantumReg {
     name: String,
     length: u32,
+    offset: u32,
 }
 
 /// Rewrite OpenQASM 3 syntax, gate aliases, and angle expressions.
@@ -393,6 +396,8 @@ fn prepare_lines(source: &str) -> Result<Vec<String>, QasmError> {
 fn collect_registers(lines: &[String]) -> (Vec<QuantumReg>, Vec<QuantumReg>) {
     let mut quantum = Vec::new();
     let mut classical = Vec::new();
+    let mut quantum_at = 0u32;
+    let mut classical_at = 0u32;
     for line in lines {
         let code = statement_code(line);
         let mut parts = code.split_whitespace();
@@ -406,11 +411,12 @@ fn collect_registers(lines: &[String]) -> (Vec<QuantumReg>, Vec<QuantumReg>) {
         let Some((name, length)) = split_index(decl) else {
             continue;
         };
-        let register = QuantumReg { name, length };
         if kind == "qreg" {
-            quantum.push(register);
+            quantum.push(QuantumReg { name, length, offset: quantum_at });
+            quantum_at = quantum_at.saturating_add(length);
         } else if kind == "creg" {
-            classical.push(register);
+            classical.push(QuantumReg { name, length, offset: classical_at });
+            classical_at = classical_at.saturating_add(length);
         }
     }
     (quantum, classical)
@@ -929,14 +935,20 @@ fn resolve_one(token: &str, registers: &[QuantumReg]) -> Result<QubitRef, QasmEr
     let Some((name, index)) = split_index(token) else {
         return Err(QasmError::Target(token.to_owned()));
     };
-    if let Some(register) = registers.iter().find(|item| item.name == name) {
+    let global = if let Some(register) = registers.iter().find(|item| item.name == name) {
         if index >= register.length {
             return Err(QasmError::Target(token.to_owned()));
         }
-    }
+        register.offset.saturating_add(index)
+    } else if registers.is_empty() {
+        index
+    } else {
+        return Err(QasmError::Target(format!("qasm register is not declared: {name}")));
+    };
     Ok(QubitRef {
         register: name,
         index,
+        global,
     })
 }
 
@@ -1222,5 +1234,44 @@ r(0.2, 0.4) q[0];
         assert_eq!(prx[0].name, "prx");
         assert_eq!(prx[0].parameters.len(), 2);
         assert_eq!(prx[0].qubits.len(), 1);
+    }
+
+    #[test]
+    fn named_and_split_registers_keep_flat_global_indices() {
+        let node = "\
+OPENQASM 2.0;
+qreg node[8];
+creg ro[8];
+h node[3];
+cx node[1], node[5];
+measure node[3] -> ro[3];
+";
+        let gates = qasm_gates(node).expect("node");
+        assert_eq!(gates[0].qubits[0].global, 3);
+        assert_eq!(gates[1].qubits[0].global, 1);
+        assert_eq!(gates[1].qubits[1].global, 5);
+        let text = canonicalize_qasm(node).expect("node text");
+        assert!(text.contains("h node[3];"));
+        assert!(text.contains("cx node[1], node[5];"));
+        assert!(text.contains("measure node[3] -> ro[3];"));
+
+        let split = "\
+OPENQASM 2.0;
+qreg a[4];
+qreg b[4];
+creg ca[4];
+creg cb[4];
+cx a[3], b[0];
+measure a[3] -> ca[3];
+measure b[0] -> cb[0];
+";
+        let gates = qasm_gates(split).expect("split");
+        assert_eq!(gates[0].name, "cx");
+        assert_eq!(gates[0].qubits[0].global, 3);
+        assert_eq!(gates[0].qubits[1].index, 0);
+        assert_eq!(gates[0].qubits[1].global, 4);
+        let text = canonicalize_qasm(split).expect("split text");
+        assert!(text.contains("cx a[3], b[0];"));
+        assert!(text.contains("measure b[0] -> cb[0];"));
     }
 }

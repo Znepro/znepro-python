@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from typing import Any
 
 
@@ -41,8 +42,35 @@ def _loads_if_str(source: Any) -> Any:
     return source
 
 
+def _json_safe(value: Any) -> Any:
+    """Turn datetimes and numpy scalars into JSON values. Other objects stay put."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_json_safe(item) for item in value]
+    item = getattr(value, "item", None)
+    if callable(item):
+        try:
+            converted = item()
+        except Exception:
+            converted = value
+        else:
+            if converted is not value:
+                return _json_safe(converted)
+    return value
+
+
 def _json_dumps(payload: Mapping[str, Any]) -> str:
-    return json.dumps(payload, separators=(",", ":"), allow_nan=False)
+    safe = _json_safe(dict(payload))
+    if not isinstance(safe, Mapping):
+        safe = payload
+    return json.dumps(safe, separators=(",", ":"), allow_nan=False, default=str)
 
 
 _NON_GATE_OPS = {"measure", "reset", "delay", "barrier"}
@@ -329,13 +357,22 @@ def qiskit_object_to_json(source: Any) -> str:
                 raw_props = props_obj.to_dict()
             except Exception:
                 raw_props = _as_mapping(props_obj)
-            if isinstance(raw_props, Mapping):
-                if "qubits" in raw_props and "qubits" not in payload:
-                    payload["qubits"] = raw_props["qubits"]
-                if "gates" in raw_props and "gates" not in payload:
-                    payload["gates"] = raw_props["gates"]
-                if "backend_name" in raw_props and "backend_name" not in payload:
-                    payload["backend_name"] = raw_props["backend_name"]
+            if isinstance(raw_props, Mapping) and ("qubits" in raw_props or "gates" in raw_props):
+                properties_payload: dict[str, Any] = {}
+                if isinstance(payload.get("backend_name"), str):
+                    properties_payload["backend_name"] = payload["backend_name"]
+                if "backend_name" in raw_props:
+                    properties_payload["backend_name"] = raw_props["backend_name"]
+                if "qubits" in raw_props:
+                    properties_payload["qubits"] = raw_props["qubits"]
+                if "gates" in raw_props:
+                    properties_payload["gates"] = raw_props["gates"]
+                try:
+                    return _json_dumps(properties_payload)
+                except (TypeError, ValueError):
+                    # Datetimes are already normalized above. A non-finite
+                    # properties dump falls through to the Target card.
+                    pass
 
     if not payload:
         raise TypeError("unsupported Qiskit calibration source")
