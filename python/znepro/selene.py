@@ -285,7 +285,8 @@ def sanitize_dynamic_qasm(qasm: str) -> str:
     lines = []
     for statement in kept:
         text = statement.strip()
-        if not text.endswith(";"):
+        # A braced `gate` body ends at `}`; a trailing `;` is not OpenQASM 2.
+        if not text.endswith(";") and not text.endswith("}"):
             text = f"{text};"
         lines.append(text)
     return "\n".join(lines) + "\n"

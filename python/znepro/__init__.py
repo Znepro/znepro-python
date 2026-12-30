@@ -10,6 +10,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from numbers import Integral
@@ -29,7 +30,7 @@ from znepro._envelope import open_envelope, seal_envelope
 
 HardwareCalibration = _core.HardwareCalibration
 
-__version__ = "1.4.6"
+__version__ = "1.4.7"
 DEFAULT_BASE_URL = "https://api.znepro.com"
 USER_AGENT = f"znepro-sdk/{__version__}"
 _TERMINAL_FAILURES = {"FAILED", "ERROR", "TASK_FAILED", "TASK_ERROR"}
@@ -1089,6 +1090,27 @@ def _joint_expectations(raw: Any) -> dict[str, float]:
     raise ValueError("joint_terms must be a mapping or a list of Pauli rows")
 
 
+def _joint_details(raw: Any) -> dict[str, dict[str, Any]]:
+    """Map each Pauli label to a copy of its full receipt row."""
+    expectations = _joint_expectations(raw)
+    if not expectations:
+        return {}
+    details: dict[str, dict[str, Any]] = {}
+    if isinstance(raw, Mapping):
+        for label, value in raw.items():
+            key = _pauli_key(label)
+            if isinstance(value, Mapping):
+                row = dict(value)
+                row.setdefault("pauli", label)
+            else:
+                row = {"pauli": label, "mitigated_expectation": expectations[key]}
+            details[key] = row
+        return details
+    for item in raw:
+        details[_pauli_key(item.get("pauli"))] = dict(item)
+    return details
+
+
 def _hamiltonian_terms(hamiltonian: Mapping[str, float] | Sequence[tuple[float, str]]) -> list[tuple[float, str]]:
     if isinstance(hamiltonian, Mapping):
         return [(float(coeff), str(pauli)) for pauli, coeff in hamiltonian.items()]
@@ -1119,6 +1141,10 @@ _NUMERIC_RECEIPT_KEYS = (
 _TEXT_RECEIPT_KEYS = ("mitigation_method",)
 _PASSTHROUGH_RECEIPT_KEYS = ("gain_cap_reason", "mitigation_applied", "billing_mode")
 _BRIDGED_RECEIPT_KEYS = _NUMERIC_RECEIPT_KEYS + _TEXT_RECEIPT_KEYS
+# Read from the top level first, then from ``metrics``.
+_BOUNDS_RECEIPT_KEYS = ("bounds_applied", "clipped_terms", "quality_warning")
+# Surfaced at the top level only when the receipt stores them in ``metrics`` alone.
+_LIFTED_RECEIPT_KEYS = ("propagated_std_error", "joint_terms")
 
 
 def _document_mitigated_expectation(document: Mapping[str, Any]) -> Any:
@@ -1144,8 +1170,13 @@ class MitigationResult(dict):
     ``std_error`` reads ``std_error``, then ``propagated_std_error``, from
     ``metrics`` or the top level. ``mitigation_applied`` and ``billing_mode``
     follow the same two places. ``joint_terms`` is the per-Pauli mitigated
-    expectation. The stored rows keep ``gain_capped``, ``gain_cap_reason``,
-    and ``propagated_std_error``.
+    expectation and ``joint_term_details`` is the full row per Pauli label,
+    including ``bounds_applied``, ``std_error``, ``propagated_std_error``,
+    ``applied_gain``, ``gain_capped``, and ``gain_cap_reason``.
+
+    ``bounds_applied``, ``clipped_terms``, and ``quality_warning`` read the
+    top level first, then ``metrics``, and are ``None`` when the receipt
+    omits them.
     ``mitigated_energy`` is the service total and is not multiplied by a
     caller Hamiltonian. Use :meth:`compute_weighted_energy` for that sum.
     """
@@ -1159,6 +1190,9 @@ class MitigationResult(dict):
         view: dict[str, Any] = dict(raw_metrics) if isinstance(raw_metrics, Mapping) else {}
         for key in _PASSTHROUGH_RECEIPT_KEYS:
             if key not in view and dict.__contains__(self, key):
+                view[key] = dict.get(self, key)
+        for key in _BOUNDS_RECEIPT_KEYS:
+            if dict.get(self, key) is not None:
                 view[key] = dict.get(self, key)
         for key in _BRIDGED_RECEIPT_KEYS:
             if view.get(key) is None and dict.get(self, key) is not None:
@@ -1178,6 +1212,13 @@ class MitigationResult(dict):
             if view.get(key) is not None:
                 view[key] = _optional_float(view[key])
         return view
+
+    def _top_or_metrics(self, key: str) -> Any:
+        value = dict.get(self, key)
+        if value is not None:
+            return value
+        raw_metrics = dict.get(self, "metrics")
+        return raw_metrics.get(key) if isinstance(raw_metrics, Mapping) else None
 
     def _calibration_flag(self) -> bool | None:
         for key in ("calibration_applied", "server_calibration_used"):
@@ -1226,8 +1267,34 @@ class MitigationResult(dict):
         return None
 
     @property
+    def bounds_applied(self) -> bool | None:
+        """True when an expectation was clipped to [-1, 1]; None on older receipts."""
+        value = self._top_or_metrics("bounds_applied")
+        return value if isinstance(value, bool) else None
+
+    @property
+    def clipped_terms(self) -> list[str] | None:
+        """Pauli labels of the clipped expectations; None on older receipts."""
+        value = self._top_or_metrics("clipped_terms")
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+            return [str(label) for label in value]
+        return None
+
+    @property
+    def quality_warning(self) -> str | None:
+        value = self._top_or_metrics("quality_warning")
+        if isinstance(value, str) and value.strip():
+            return value
+        return None
+
+    @property
     def joint_terms(self) -> dict[str, float]:
-        return _joint_expectations(dict.get(self, "joint_terms"))
+        return _joint_expectations(self._top_or_metrics("joint_terms"))
+
+    @property
+    def joint_term_details(self) -> dict[str, dict[str, Any]]:
+        """Full receipt row per Pauli label, keyed like ``joint_terms``."""
+        return _joint_details(self._top_or_metrics("joint_terms"))
 
     @property
     def raw_energy(self) -> float | None:
@@ -1259,6 +1326,11 @@ class MitigationResult(dict):
             if flag is None:
                 return dict.__getitem__(self, key)
             return flag
+        if key in _BOUNDS_RECEIPT_KEYS or key in _LIFTED_RECEIPT_KEYS:
+            value = self._top_or_metrics(key)
+            if value is not None:
+                return value
+            return dict.__getitem__(self, key)
         if key in _PASSTHROUGH_RECEIPT_KEYS:
             view = self._metrics_view()
             if key not in view or view[key] is None:
@@ -1300,6 +1372,9 @@ class MitigationResult(dict):
         for key in _PASSTHROUGH_RECEIPT_KEYS:
             if key in metrics and key not in exported:
                 exported[key] = metrics[key]
+        for key in _BOUNDS_RECEIPT_KEYS + _LIFTED_RECEIPT_KEYS:
+            if exported.get(key) is None and metrics.get(key) is not None:
+                exported[key] = metrics[key]
         flag = self._calibration_flag()
         if flag is not None and exported.get("calibration_applied") is None:
             exported["calibration_applied"] = flag
@@ -1328,6 +1403,21 @@ class MitigationResult(dict):
                 raise ValueError(f"hamiltonian term {pauli!r} is not in joint_terms")
             total += coeff * expectations[key]
         return total
+
+
+def _completed_result(document: Mapping[str, Any]) -> MitigationResult:
+    """Wrap a completed ticket and warn once when an expectation was clipped."""
+    result = MitigationResult.from_document(document)
+    if result.bounds_applied is True:
+        msg = result.quality_warning
+        if msg is None:
+            labels = ", ".join(result.clipped_terms or []) or "an expectation"
+            msg = (
+                f"Clipped to [-1, 1]: {labels}. The reported error reflects "
+                "pre-clipping measurement uncertainty and should be interpreted with care."
+            )
+        warnings.warn(msg, UserWarning, stacklevel=2)
+    return result
 
 
 @dataclass(frozen=True)
@@ -1707,7 +1797,7 @@ class ZNEProClient:
                     else:
                         if document is not None:
                             _raise_if_terminal_failure(document)
-                            return MitigationResult.from_document(document)
+                            return _completed_result(document)
                         last_error = "receipt is not an object"
                 elif status not in (404, 403, 401):
                     last_error = f"R2 GET HTTP {status}"
@@ -1726,7 +1816,7 @@ class ZNEProClient:
                         _raise_if_terminal_failure(view)
                         kind = str(view.get("kind") or view.get("status") or "")
                         if kind in {"TASK_COMPLETED", "COMPLETED"} and _document_mitigated_expectation(view) is not None:
-                            return MitigationResult.from_document(view)
+                            return _completed_result(view)
                         fresh = view.get("get_url") or view.get("output_presigned_url") or view.get("download_url")
                         if isinstance(fresh, str) and fresh and fresh != output_presigned_url:
                             output_presigned_url = fresh
@@ -1827,6 +1917,7 @@ class ZNEProClient:
         ``counts`` are stored ``q0_left``: ``bitstring[i]`` is ``q[i]``, matching
         Pauli index ``i``. The service performs single-run mitigation; callers
         do not fold circuits or submit multi-scale sweeps.
+        A ``UserWarning`` is issued when ``result.bounds_applied`` is true.
         """
         prepared = prepare_isa_qasm(
             qasm,

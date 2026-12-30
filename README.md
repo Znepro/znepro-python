@@ -295,6 +295,8 @@ energy = result.compute_weighted_energy([(-0.5, "Z0 Z1"), (0.2, "X0")], offset=-
 
 A missing Pauli raises `ValueError`.
 
+From `znepro` `1.4.7`, `result.bounds_applied` and `result.clipped_terms` report expectations that Engine `0.2.2` or later clipped to `[-1, 1]`, and the client issues one `UserWarning` when that happens. `result.joint_term_details` returns the full row for each Pauli label. The [receipt reference](https://github.com/Znepro/znepro-python/blob/main/docs/wire-schema-and-receipts.md#clipped-expectations) explains these fields and the `gain_cap_reason` values.
+
 ```python
 wallet = client.wallet()
 wallet.ems_balance

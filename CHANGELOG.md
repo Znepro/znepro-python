@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.7
+
+- Prepared payloads no longer add a `;` after the closing brace of a custom `gate` definition.
+- `MitigationResult` exposes `bounds_applied`, `clipped_terms`, and `quality_warning` from Engine 0.2.2 receipts, and `joint_term_details` for the full per-term rows.
+- The client issues one `UserWarning` when a completed job has `bounds_applied` set to `true`.
+- The receipt docs now describe clipping and the `gain_cap_reason` values.
+
+## 1.4.6
+
+- Named and split OpenQASM registers stay on one flat wire index through canonicalization.
+- `extract_from_qiskit(backend)` accepts `datetime`, `date`, and numpy scalars inside `properties().to_dict()`. A properties document that is not JSON falls back to `backend.target`.
+- `result.std_error` reads `std_error`, then `propagated_std_error`. `result.mitigation_applied` and `result.billing_mode` are first-class attributes.
+
 ## 1.4.5
 
 - `extract_from_iqm(source, layout=None)` builds a calibration card from IQM quality-metric telemetry: asymmetric SSRO readout (`error_0_to_1` / `error_1_to_0`), `T1` / `T2`, PRX and CZ randomized-benchmarking fidelities, and 1Q / 2Q gate durations. It accepts a quality-metric set or wrapper dict, a JSON string, a metric-set object, or a client with `get_quality_metric_set` / `get_calibration_set`, without importing `iqm-client`. It is exported from `znepro`.
